@@ -1,0 +1,303 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildAlerts,
+  buildConnection,
+  buildDashData,
+  buildFuelErs,
+  buildPace,
+  buildRelative,
+  buildTyres,
+  buildVerdict,
+  dashTier,
+  type DashRaceInput,
+} from "../utils/dashData";
+import {
+  compoundLetter,
+  contrastRatio,
+  palette,
+} from "../ui/theme";
+import { triggerPromptHaptic } from "../services/haptics";
+import { useSettingsStore } from "../store/useSettingsStore";
+
+const NOW = 1_700_000_000_000;
+
+function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
+  return {
+    timestamp: 1,
+    sessionStatus: "active",
+    trackName: "Spa",
+    sessionType: "Race",
+    totalLaps: 44,
+    pitStopWindowIdealLap: 24,
+    pitStatus: "",
+    numPitStopsTaken: 1,
+    weather: "Clear",
+    weatherForecast: [
+      { TimeOffsetMinutes: 10, Weather: "Light Rain", RainPercentage: 40 },
+    ],
+    forecastAccuracy: "",
+    safetyCarStatus: "No Safety Car",
+    currentLap: 14,
+    playerPosition: 3,
+    gapAhead: 2.34,
+    carAheadLastLapTime: 106.2,
+    gapBehind: 1.02,
+    carBehindLastLapTime: 106.8,
+    lastLapTime: 107.423,
+    lapTimeHistory: [108, 108.1, 107.9, 107.5, 107.4, 107.423],
+    bestLapTime: 107.0,
+    carAheadActualTyreCompound: "C3",
+    carAheadVisualTyreCompound: "Hard",
+    carAheadTireCompound: "Hard",
+    carAheadTireAgeLaps: 18,
+    carBehindActualTyreCompound: "C4",
+    carBehindVisualTyreCompound: "Medium",
+    carBehindTireCompound: "Medium",
+    carBehindTireAgeLaps: 12,
+    actualTyreCompound: "C4",
+    visualTyreCompound: "Medium",
+    tireCompound: "Medium",
+    tireWearLF: 20,
+    tireWearRF: 22,
+    tireWearLR: 30,
+    tireWearRR: 72,
+    tyreSurfaceTempLF: 90,
+    tyreSurfaceTempRF: 92,
+    tyreSurfaceTempLR: 95,
+    tyreSurfaceTempRR: 97,
+    tyreInnerTempLF: 85,
+    tyreInnerTempRF: 86,
+    tyreInnerTempLR: 88,
+    tyreInnerTempRR: 89,
+    tireAgeLaps: 14,
+    ersStorage: 2_000_000,
+    fuelRemainingLaps: 0.8,
+    carDamage: [],
+    playerPenalties: [],
+    totalPenaltySeconds: 0,
+    availableTires: [],
+    isConnected: true,
+    lastUpdateMs: NOW,
+    ...overrides,
+  };
+}
+
+const plan = {
+  lapToBox: 18,
+  newTires: "hard",
+  explanation: "Undercut the car ahead",
+  confidence: "high" as const,
+  generatedAtLap: 14,
+  generatedAt: NOW,
+};
+
+describe("dash mapper: connection", () => {
+  it("classifies disconnected / waiting / stale / live", () => {
+    assert.equal(buildConnection(false, NOW, NOW).label, "DISCONNECTED · TAP TO CONFIGURE");
+    assert.equal(buildConnection(true, 0, NOW).kind, "waiting");
+    assert.equal(buildConnection(true, NOW - 5000, NOW).label, "STALE 5s");
+    assert.equal(buildConnection(true, NOW - 1000, NOW).kind, "live");
+    assert.equal(buildConnection(true, NOW - 3001, NOW).stale, true);
+    assert.equal(buildConnection(false, NOW, NOW).stale, true);
+  });
+});
+
+describe("dash mapper: verdict", () => {
+  const strategy = { plan, status: "idle" as const, error: null, cooldownUntil: 0 };
+
+  it("headlines the next action with laps-to-go and target compound", () => {
+    const v = buildVerdict(strategy, 14, 24, true, NOW);
+    assert.equal(v.headline, "BOX LAP 18");
+    assert.equal(v.lapsToGoText, "IN 4 LAPS");
+    assert.equal(v.targetCompound, "hard");
+    assert.equal(v.metaText, "Lap 14 · high confidence");
+    assert.equal(v.gameIdealText, "GAME IDEAL LAP 24");
+    assert.equal(v.generateLabel, "REFRESH PLAN");
+    assert.equal(v.generateDisabled, false);
+  });
+
+  it("marks urgent inside 2 laps and outdated after 3 laps / missed window", () => {
+    assert.equal(buildVerdict(strategy, 16, 0, true, NOW).state, "urgent");
+    assert.equal(buildVerdict(strategy, 18, 0, true, NOW).headline, "BOX THIS LAP");
+    const missed = buildVerdict(strategy, 19, 0, true, NOW);
+    assert.equal(missed.headline, "WAS LAP 18");
+    assert.equal(missed.outdated, true);
+    assert.match(missed.metaText, /OUTDATED/);
+  });
+
+  it("handles no plan, no more stops, cooldown and disconnected", () => {
+    const none = buildVerdict(
+      { plan: null, status: "idle", error: null, cooldownUntil: 0 },
+      14, 0, true, NOW
+    );
+    assert.equal(none.headline, "NO PLAN YET");
+    assert.equal(none.generateLabel, "GENERATE PLAN");
+
+    const stay = buildVerdict(
+      { ...strategy, plan: { ...plan, lapToBox: 0 } }, 14, 0, true, NOW
+    );
+    assert.equal(stay.headline, "NO MORE STOPS");
+    assert.equal(stay.targetCompound, null);
+
+    const cooling = buildVerdict(
+      { ...strategy, cooldownUntil: NOW + 9000 }, 14, 0, true, NOW
+    );
+    assert.equal(cooling.generateLabel, "WAIT 9s");
+    assert.equal(cooling.generateDisabled, true);
+    assert.equal(buildVerdict(strategy, 14, 0, false, NOW).generateDisabled, true);
+  });
+});
+
+describe("dash mapper: pace (honest last-vs-best, no invented live delta)", () => {
+  it("signs and tones the delta, clamps the bar to ±2s", () => {
+    const pace = buildPace(107.423, 107.0, race().lapTimeHistory, true);
+    assert.equal(pace.deltaText, "+0.423s");
+    assert.equal(pace.deltaTone, "bad");
+    assert.ok(Math.abs(pace.barFraction - 0.2115) < 0.001);
+    assert.equal(pace.lastText, "1:47.423");
+    assert.equal(pace.bestText, "1:47.000");
+
+    const faster = buildPace(106.9, 107.0, [], true);
+    assert.equal(faster.deltaText, "-0.100s");
+    assert.equal(faster.deltaTone, "good");
+
+    assert.equal(buildPace(120, 100, [], true).barFraction, 1);
+  });
+
+  it("derives trend from last 3 vs previous 3 laps and placeholders without data", () => {
+    const pace = buildPace(107.423, 107.0, race().lapTimeHistory, true);
+    assert.match(pace.trendText, /^TREND -0\.\d{3}s \/ LAP$/);
+    assert.equal(pace.trendTone, "good");
+    assert.equal(buildPace(107, 107, [107, 107], true).trendText, "TREND —");
+
+    const empty = buildPace(107, 107, [], false);
+    assert.equal(empty.deltaText, "—");
+    assert.equal(empty.lastText, "--:--.---");
+  });
+});
+
+describe("dash mapper: relative / tyres / fuel-ers / alerts", () => {
+  it("builds relative rows with rival compound, age and signed gaps", () => {
+    const rel = buildRelative(race(), true);
+    assert.equal(rel.ahead.positionText, "P2");
+    assert.equal(rel.ahead.gapText, "-2.340");
+    assert.equal(rel.ahead.compound, "Hard");
+    assert.equal(rel.ahead.ageText, "18L");
+    assert.equal(rel.you.positionText, "P3");
+    assert.equal(rel.behind.positionText, "P4");
+    assert.equal(rel.behind.gapText, "+1.020");
+    assert.equal(rel.stopsText, "STOPS 1");
+    assert.equal(rel.signalText, null);
+
+    const hurt = buildRelative(
+      race({ carDamage: ["Front Wing: 40"], totalPenaltySeconds: 5 }),
+      true
+    );
+    assert.match(hurt.signalText ?? "", /DAMAGE \(1\)/);
+    assert.match(hurt.signalText ?? "", /PENALTY \+5s/);
+
+    const empty = buildRelative(race(), false);
+    assert.equal(empty.ahead.gapText, "—");
+    assert.equal(empty.you.positionText, "P–");
+  });
+
+  it("marks exactly one worst tyre and keeps compound + age display", () => {
+    const tyres = buildTyres(race(), true, true);
+    assert.equal(tyres.worst.label, "RR");
+    assert.equal(tyres.corners.filter((c) => c.isWorst).length, 1);
+    assert.equal(tyres.ageDisplay, "(C4) · 14 LAPS");
+    assert.equal(buildTyres(race(), false, false).ageDisplay, "—");
+  });
+
+  it("maps fuel margin and ERS percentage with honest placeholders", () => {
+    const fe = buildFuelErs(0.8, 2_000_000, true);
+    assert.equal(fe.fuelText, "+0.8 laps");
+    assert.equal(fe.fuelStatusLabel, "SURPLUS");
+    assert.equal(fe.ersText, "50%");
+    assert.equal(buildFuelErs(-0.4, 0, true).fuelStatusLabel, "DEFICIT");
+    const empty = buildFuelErs(0.8, 2_000_000, false);
+    assert.equal(empty.fuelText, "—");
+    assert.equal(empty.ersText, "—");
+  });
+
+  it("orders alerts penalty > safety car > pitting with preserved texts", () => {
+    const alerts = buildAlerts(
+      race({
+        playerPenalties: ["Drive through", "5 sec time penalty"],
+        safetyCarStatus: "Virtual Safety Car",
+        pitStatus: "pitting",
+      })
+    );
+    assert.deepEqual(alerts.map((a) => a.key), ["penalty-0", "safety-car", "pitting"]);
+    assert.match(alerts[0].text, /DRIVE THROUGH PENALTY/);
+    assert.match(alerts[1].text, /VIRTUAL SAFETY CAR/);
+    assert.match(alerts[2].text, /PIT LANE · SPEED LIMITER ACTIVE/);
+    assert.equal(buildAlerts(race()).length, 0);
+  });
+
+  it("buildDashData is placeholder-honest before first telemetry", () => {
+    const data = buildDashData(
+      race({ lastUpdateMs: 0, isConnected: false }),
+      { plan: null, status: "idle", error: null, cooldownUntil: 0 },
+      false,
+      NOW
+    );
+    assert.equal(data.trackText, "—");
+    assert.equal(data.lapText, "LAP –/–");
+    assert.equal(data.weatherText, "—");
+    assert.equal(data.alerts.length, 0);
+    assert.equal(data.connection.stale, true);
+  });
+
+  it("tiers: portrait stack, compact low landscape, regular tall landscape", () => {
+    assert.deepEqual(dashTier(844, 390), { portrait: false, compact: true });
+    assert.deepEqual(dashTier(740, 360), { portrait: false, compact: true });
+    assert.deepEqual(dashTier(1180, 820), { portrait: false, compact: false });
+    assert.deepEqual(dashTier(390, 844), { portrait: true, compact: false });
+  });
+});
+
+describe("design tokens", () => {
+  it("every text colour clears 4.5:1 on bg and panel", () => {
+    const textColours = [
+      palette.text, palette.muted, palette.faint, palette.accent,
+      palette.good, palette.warn, palette.bad, palette.purple, palette.blue,
+    ];
+    for (const colour of textColours) {
+      assert.ok(contrastRatio(colour, palette.bg) >= 4.5, `${colour} on bg`);
+      assert.ok(contrastRatio(colour, palette.panel) >= 4.5, `${colour} on panel`);
+    }
+    assert.ok(contrastRatio(palette.onAccent, palette.accent) >= 4.5);
+    assert.ok(contrastRatio(palette.onWarn, palette.warn) >= 4.5);
+    assert.ok(contrastRatio(palette.onBad, palette.bad) >= 4.5);
+  });
+
+  it("compound letters are S/M/H/I/W with honest fallbacks", () => {
+    assert.equal(compoundLetter("Soft"), "S");
+    assert.equal(compoundLetter("medium"), "M");
+    assert.equal(compoundLetter("Hard"), "H");
+    assert.equal(compoundLetter("Inter"), "I");
+    assert.equal(compoundLetter("Wet"), "W");
+    assert.equal(compoundLetter("C3"), "C3");
+    assert.equal(compoundLetter(""), "—");
+  });
+});
+
+describe("prompt haptics", () => {
+  it("fires only when haptic alerts are enabled", async () => {
+    const calls: string[] = [];
+    const backend = {
+      notificationAsync: async () => { calls.push("notification"); },
+      impactAsync: async () => { calls.push("impact"); },
+    };
+    useSettingsStore.setState({ enableHapticAlerts: true });
+    await triggerPromptHaptic(backend);
+    assert.deepEqual(calls, ["impact"]);
+
+    useSettingsStore.setState({ enableHapticAlerts: false });
+    await triggerPromptHaptic(backend);
+    assert.deepEqual(calls, ["impact"]);
+    useSettingsStore.setState({ enableHapticAlerts: true });
+  });
+});

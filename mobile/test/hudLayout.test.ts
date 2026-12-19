@@ -1,225 +1,221 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { colors } from "../ui/theme";
+import { palette } from "../ui/theme";
+import { buildDashData, type DashRaceInput } from "../utils/dashData";
+import {
+  collectNodes,
+  countTabularNums,
+  findPressables,
+  findTexts,
+  hasStyleProperty,
+  styleObjects,
+} from "./jsxHelpers";
 
-function collectNodes(element: any, acc: any[] = []): any[] {
-  if (!element) return acc;
-  if (typeof element === "string" || typeof element === "number") {
-    acc.push({ text: String(element) });
-    return acc;
-  }
-  if (element.props) {
-    if (element.props.style) {
-      acc.push({
-        style: element.props.style,
-        children: element.props.children,
-        type: element.type,
-      });
-    }
-    if (element.props.children) {
-      if (Array.isArray(element.props.children)) {
-        element.props.children.forEach((c: any) => collectNodes(c, acc));
-      } else {
-        collectNodes(element.props.children, acc);
-      }
-    }
-  }
-  return acc;
+const NOW = 1_700_000_000_000;
+
+function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
+  return {
+    timestamp: 1,
+    sessionStatus: "active",
+    trackName: "Spa",
+    sessionType: "Race",
+    totalLaps: 44,
+    pitStopWindowIdealLap: 24,
+    pitStatus: "",
+    numPitStopsTaken: 1,
+    weather: "Clear",
+    weatherForecast: [],
+    forecastAccuracy: "",
+    safetyCarStatus: "No Safety Car",
+    currentLap: 14,
+    playerPosition: 3,
+    gapAhead: 2.34,
+    carAheadLastLapTime: 106.2,
+    gapBehind: 1.02,
+    carBehindLastLapTime: 106.8,
+    lastLapTime: 107.423,
+    lapTimeHistory: [108, 108.1, 107.9, 107.5, 107.4, 107.423],
+    bestLapTime: 107,
+    carAheadActualTyreCompound: "C3",
+    carAheadVisualTyreCompound: "Hard",
+    carAheadTireCompound: "Hard",
+    carAheadTireAgeLaps: 18,
+    carBehindActualTyreCompound: "C4",
+    carBehindVisualTyreCompound: "Medium",
+    carBehindTireCompound: "Medium",
+    carBehindTireAgeLaps: 12,
+    actualTyreCompound: "C4",
+    visualTyreCompound: "Medium",
+    tireCompound: "Medium",
+    tireWearLF: 20,
+    tireWearRF: 22,
+    tireWearLR: 30,
+    tireWearRR: 33,
+    tyreSurfaceTempLF: 90,
+    tyreSurfaceTempRF: 92,
+    tyreSurfaceTempLR: 95,
+    tyreSurfaceTempRR: 97,
+    tyreInnerTempLF: 85,
+    tyreInnerTempRF: 86,
+    tyreInnerTempLR: 88,
+    tyreInnerTempRR: 89,
+    tireAgeLaps: 14,
+    ersStorage: 2_000_000,
+    fuelRemainingLaps: 0.8,
+    carDamage: [],
+    playerPenalties: [],
+    totalPenaltySeconds: 0,
+    availableTires: [],
+    isConnected: true,
+    lastUpdateMs: NOW,
+    ...overrides,
+  };
 }
 
-function hasStyleProperty(
-  nodes: any[],
-  property: string,
-  expectedValue: any
-): boolean {
-  return nodes.some((n) => {
-    const styles = Array.isArray(n.style) ? n.style : [n.style];
-    return styles.some((s: any) => s && s[property] === expectedValue);
+const strategy = {
+  plan: {
+    lapToBox: 18,
+    newTires: "hard",
+    explanation: "Undercut the car ahead",
+    confidence: "high" as const,
+    generatedAtLap: 14,
+    generatedAt: NOW,
+  },
+  status: "idle" as const,
+  error: null,
+  cooldownUntil: 0,
+};
+
+async function dashNode(
+  overrides: Partial<DashRaceInput> = {},
+  view: { compact?: boolean; portrait?: boolean } = {}
+) {
+  const { DashView } = await import("../components/dash/Dash");
+  return DashView({
+    data: buildDashData(race(overrides), strategy, false, NOW),
+    compact: view.compact ?? true,
+    portrait: view.portrait ?? false,
+    lastRadio: null,
+    onPrompt: () => {},
+    onGenerate: () => {},
+    onOpenSettings: () => {},
+    onOpenSummary: () => {},
   });
 }
 
-function hasTabularNums(nodes: any[]): boolean {
-  return nodes.some((n) => {
-    const styles = Array.isArray(n.style) ? n.style : [n.style];
-    return styles.some(
-      (s: any) =>
-        s?.fontVariant &&
-        Array.isArray(s.fontVariant) &&
-        s.fontVariant.includes("tabular-nums")
+describe("Dash layout (single primary HUD, ADR-0004)", () => {
+  it("renders status strip, relative, verdict, tyres, fuel/ers and prompts", async () => {
+    const node = await dashNode();
+    const texts = findTexts(node);
+    for (const expected of [
+      "LIVE",
+      "LAP 14/44",
+      "RELATIVE",
+      "P3",
+      "-2.340",
+      "+1.020",
+      "PITAI · NEXT ACTION",
+      "BOX LAP 18",
+      "Undercut the car ahead",
+      "LAST VS BEST",
+      "+0.423s",
+      "TYRES",
+      "RR · WORST",
+      "FUEL · ERS",
+      "+0.8 laps",
+      "50%",
+      "BOX?",
+      "TYRES?",
+      "CROSSOVER?",
+      "REJOIN?",
+      "LAST RADIO",
+      "SETTINGS",
+    ]) {
+      assert.ok(texts.includes(expected), `dash must show ${expected}`);
+    }
+    assert.ok(!texts.includes("POST-RACE SUMMARY"));
+  });
+
+  it("prompt buttons are huge tap zones and fire their prompt keys", async () => {
+    const { DashView } = await import("../components/dash/Dash");
+    const fired: string[] = [];
+    const node = DashView({
+      data: buildDashData(race(), strategy, false, NOW),
+      compact: true,
+      portrait: false,
+      lastRadio: null,
+      onPrompt: (key) => fired.push(key),
+      onGenerate: () => {},
+      onOpenSettings: () => {},
+      onOpenSummary: () => {},
+    });
+    const nodes = collectNodes(node);
+    const promptButtons = findPressables(node).filter((p) =>
+      String(p.props.accessibilityLabel ?? "").startsWith("Radio prompt")
+    );
+    assert.equal(promptButtons.length, 4);
+    promptButtons.forEach((p) => p.props.onPress());
+    assert.deepEqual(fired, [
+      "BOX_THIS_LAP",
+      "TYRE_STATUS",
+      "CROSSOVER",
+      "REJOIN",
+    ]);
+    const heights = styleObjects(nodes)
+      .map((s) => s.minHeight)
+      .filter((h) => typeof h === "number");
+    assert.ok(
+      heights.filter((h) => h >= 64).length >= 4,
+      "prompt tap zones must be at least 64pt tall"
     );
   });
-}
 
-function countTabularNums(nodes: any[]): number {
-  return nodes.filter((n) => {
-    const styles = Array.isArray(n.style) ? n.style : [n.style];
-    return styles.some(
-      (s: any) =>
-        s?.fontVariant &&
-        Array.isArray(s.fontVariant) &&
-        s.fontVariant.includes("tabular-nums")
+  it("compact tier shrinks type/padding; portrait stacks in priority order", async () => {
+    const compact = collectNodes(await dashNode({}, { compact: true }));
+    assert.ok(hasStyleProperty(compact, "fontSize", 34), "compact verdict 34pt");
+    assert.ok(hasStyleProperty(compact, "paddingHorizontal", 16));
+
+    const regular = collectNodes(await dashNode({}, { compact: false }));
+    assert.ok(hasStyleProperty(regular, "fontSize", 44), "regular verdict 44pt");
+    assert.ok(hasStyleProperty(regular, "paddingHorizontal", 20));
+
+    const portraitTexts = findTexts(
+      await dashNode({}, { compact: false, portrait: true })
     );
-  }).length;
-}
-
-describe("HUD Canvas Architecture & Visual Polish (Issue #17)", () => {
-  describe("Three-Column Layout Structure", () => {
-    it("HudCanvas organizes widgets into the 3-column architecture", async () => {
-      const { HudCanvasView } = await import("../App");
-      const { buildHudVariantData } = await import("../utils/hudVariantData");
-
-      const canvas = HudCanvasView({
-        isTablet: false,
-        stale: false,
-        variantData: buildHudVariantData({} as any, null, false),
-      });
-      assert.ok(canvas !== null);
-
-      // Locate the columns container
-      const rootChildren = canvas.props.children;
-      assert.ok(Array.isArray(rootChildren));
-      // First child is HeaderBar, second is columns container
-      const colsContainer = rootChildren[1];
-      assert.ok(colsContainer, "Cols container must exist");
-      const columns = colsContainer.props.children;
-      assert.equal(columns.length, 3, "Must have exactly 3 columns");
-
-      const [col1, col2, col3] = columns;
-
-      // Column 1 (Left): PaceWidget, GapsWidget
-      const col1Children = col1.props.children;
-      assert.equal(col1Children.length, 2, "Column 1 must have 2 widgets");
-      assert.equal(col1Children[0].type.name, "PaceWidget");
-      assert.equal(col1Children[1].type.name, "GapsWidget");
-
-      // Column 2 (Center): ActionablePenalties, PittingBanner, TyreWidget, FuelGauge
-      const col2Children = col2.props.children;
-      assert.equal(col2Children.length, 4, "Column 2 must have 4 widgets");
-      assert.equal(col2Children[0].type.name, "ActionablePenalties");
-      assert.equal(col2Children[1].type.name, "PittingBanner");
-      assert.equal(col2Children[2].type.name, "TyreWidget");
-      assert.equal(col2Children[3].type.name, "FuelGauge");
-
-      // Column 3 (Right): SafetyCarAlert, StrategyCard
-      const col3Children = col3.props.children;
-      assert.equal(col3Children.length, 2, "Column 3 must have 2 widgets");
-      assert.equal(col3Children[0].type.name, "SafetyCarAlert");
-      assert.equal(col3Children[1].type.name, "StrategyCard");
-    });
-
-    it("applies responsive padding and gap for tablet vs phone rig mounts", async () => {
-      const { HudCanvasView } = await import("../App");
-      const { buildHudVariantData } = await import("../utils/hudVariantData");
-      const variantData = buildHudVariantData({} as any, null, false);
-
-      const phoneCanvas = HudCanvasView({
-        isTablet: false,
-        stale: false,
-        variantData,
-      });
-      const phoneNodes = collectNodes(phoneCanvas);
-      assert.ok(
-        hasStyleProperty(phoneNodes, "paddingHorizontal", 12),
-        "Phone layout should have 12px padding"
-      );
-      assert.ok(
-        hasStyleProperty(phoneNodes, "gap", 8),
-        "Phone layout should have 8px gap"
-      );
-
-      const tabletCanvas = HudCanvasView({
-        isTablet: true,
-        stale: false,
-        variantData,
-      });
-      const tabletNodes = collectNodes(tabletCanvas);
-      assert.ok(
-        hasStyleProperty(tabletNodes, "paddingHorizontal", 20),
-        "Tablet layout should have 20px padding"
-      );
-      assert.ok(
-        hasStyleProperty(tabletNodes, "gap", 12),
-        "Tablet layout should have 12px gap"
-      );
-    });
+    const order = ["BOX LAP 18", "RELATIVE", "TYRES", "FUEL · ERS", "BOX?"];
+    const indexes = order.map((t) => portraitTexts.indexOf(t));
+    assert.ok(indexes.every((i) => i >= 0), "portrait shows every zone");
+    assert.deepEqual(indexes, [...indexes].sort((a, b) => a - b));
   });
 
-  describe("Driver Glanceability & Tabular Numerals", () => {
-    it("applies tabular-nums to HeaderBar lap counter", async () => {
-      const { HeaderBarView } = await import("../components/HeaderBar");
-      const node = HeaderBarView({
-        isConnected: true,
-        trackName: "Spa",
-        sessionType: "Race",
-        currentLap: 14,
-        totalLaps: 44,
-        age: 0,
-        stale: false,
-        onOpenSettings: () => {},
-        onOpenSummary: () => {},
-      });
+  it("dims the main area when stale and frames it amber under safety car", async () => {
+    const stale = collectNodes(
+      await dashNode({ isConnected: false, lastUpdateMs: NOW - 60_000 })
+    );
+    assert.ok(hasStyleProperty(stale, "opacity", 0.55), "stale dash dims");
+    assert.ok(
+      findTexts(await dashNode({ isConnected: false })).some((t) =>
+        t.includes("DISCONNECTED")
+      )
+    );
 
-      const nodes = collectNodes(node);
-      assert.ok(
-        hasTabularNums(nodes),
-        "HeaderBar lap counter must use fontVariant tabular-nums"
-      );
-    });
-
-    it("applies tabular-nums across StrategyCard counters and cooldowns", async () => {
-      const { StrategyCardView } = await import("../components/StrategyCard");
-      const node = StrategyCardView({
-        plan: {
-          lapToBox: 22,
-          newTires: "hard",
-          explanation: "Undercut rival",
-          confidence: "high",
-          generatedAtLap: 18,
-          generatedAt: Date.now(),
-        },
-        status: "idle",
-        error: null,
-        cooldownUntil: Date.now() + 10000,
-        lap: 18,
-        gameIdeal: 24,
-        connected: true,
-        now: Date.now(),
-        onGenerate: () => {},
-      });
-      const nodes = collectNodes(node);
-      const tabularCount = countTabularNums(nodes);
-
-      assert.ok(
-        tabularCount >= 1,
-        "StrategyCard must apply tabular-nums to timing/lap figures"
-      );
-    });
+    const sc = collectNodes(
+      await dashNode({ safetyCarStatus: "Full Safety Car" })
+    );
+    assert.ok(
+      hasStyleProperty(sc, "borderColor", palette.warn),
+      "safety car frames the dash amber"
+    );
+    assert.ok(
+      styleObjects(sc).some(
+        (s) => s.borderWidth !== undefined && Number(s.borderWidth) >= 1.5
+      ),
+      "safety car frame is high-visibility (>=1.5pt)"
+    );
   });
 
-  describe("Safety Car High-Visibility Accent Borders", () => {
-    it("renders high-visibility accent borders with at least 1.5px width during active Safety Car", async () => {
-      const { CardView } = await import("../components/Card");
-
-      const activeCard = CardView({
-        title: "TEST",
-        children: null,
-        isSafetyCarActive: true,
-      });
-      const nodes = collectNodes(activeCard);
-      assert.ok(
-        hasStyleProperty(nodes, "borderColor", colors.warn),
-        "Safety car active card must have warn border color"
-      );
-      assert.ok(
-        nodes.some((n) => {
-          const styles = Array.isArray(n.style) ? n.style : [n.style];
-          return styles.some(
-            (s: any) =>
-              s?.borderWidth !== undefined && Number(s.borderWidth) >= 1.5
-          );
-        }),
-        "Safety car active card must have high-visibility border width >= 1.5"
-      );
-    });
+  it("applies tabular-nums across the dash figures", async () => {
+    const nodes = collectNodes(await dashNode());
+    assert.ok(countTabularNums(nodes) >= 10, "figures must not jitter");
   });
 });

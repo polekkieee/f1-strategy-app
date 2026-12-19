@@ -1,185 +1,104 @@
-import { describe, it, beforeEach } from "node:test";
+import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { colors } from "../ui/theme";
+import { palette } from "../ui/theme";
+import { buildAlerts, type DashRaceInput } from "../utils/dashData";
+import { collectNodes, findTexts, hasStyleProperty } from "./jsxHelpers";
 
-function collectNodes(element: any, acc: any[] = []): any[] {
-  if (!element) return acc;
-  if (typeof element === "string" || typeof element === "number") {
-    acc.push({ text: String(element) });
-    return acc;
-  }
-  if (element.props) {
-    if (element.props.style) {
-      acc.push({
-        style: element.props.style,
-        children: element.props.children,
-      });
-    }
-    if (element.props.children) {
-      if (Array.isArray(element.props.children)) {
-        element.props.children.forEach((c: any) => collectNodes(c, acc));
-      } else {
-        collectNodes(element.props.children, acc);
-      }
-    }
-  }
-  return acc;
+function race(overrides: Partial<DashRaceInput>): DashRaceInput {
+  return {
+    playerPenalties: [],
+    safetyCarStatus: "",
+    pitStatus: "",
+    ...overrides,
+  } as DashRaceInput;
 }
 
-function findTexts(element: any): string[] {
-  const nodes = collectNodes(element);
-  return nodes
-    .filter((n) => typeof n.text === "string")
-    .map((n) => n.text.trim())
-    .filter(Boolean);
+async function overlay(overrides: Partial<DashRaceInput>) {
+  const { AlertOverlayView } = await import(
+    "../components/dash/AlertOverlay"
+  );
+  return AlertOverlayView({ alerts: buildAlerts(race(overrides)) });
 }
 
-function hasStyleProperty(
-  nodes: any[],
-  property: string,
-  expectedValue: any
-): boolean {
-  return nodes.some((n) => {
-    const styles = Array.isArray(n.style) ? n.style : [n.style];
-    return styles.some((s: any) => s && s[property] === expectedValue);
-  });
-}
-
-describe("Tactical Alert Components (Seam 3)", () => {
-  describe("PittingBanner", () => {
-    it("returns null when pitting is inactive", async () => {
-      const { PittingBannerView } = await import("../components/PittingBanner");
-      assert.equal(PittingBannerView({ isPitting: false }), null);
-    });
-
-    it("renders prominent banner with limiter text when pitting is active", async () => {
-      const { PittingBannerView } = await import("../components/PittingBanner");
-      const node = PittingBannerView({ isPitting: true });
-      assert.ok(node !== null);
-
-      const texts = findTexts(node);
-      const textJoined = texts.join(" ").toUpperCase();
-      assert.ok(textJoined.includes("PIT"));
-      assert.ok(textJoined.includes("LIMITER"));
-    });
+describe("Dash alert overlay (penalties / safety car / pitting)", () => {
+  it("returns null when nothing is active (incl. formation lap / time penalties)", async () => {
+    assert.equal(await overlay({}), null);
+    assert.equal(
+      await overlay({ playerPenalties: ["5 sec time penalty", "3 seconds"] }),
+      null
+    );
+    assert.equal(
+      await overlay({ safetyCarStatus: "No Safety Car" }),
+      null
+    );
+    assert.equal(
+      await overlay({ safetyCarStatus: "Formation Lap Safety Car" }),
+      null
+    );
+    assert.equal(await overlay({ pitStatus: "in garage" }), null);
   });
 
-  describe("ActionablePenaltyBanner", () => {
-    it("returns null when no actionable penalties exist", async () => {
-      const { ActionablePenaltyBannerView } =
-        await import("../components/ActionablePenaltyBanner");
-      assert.equal(ActionablePenaltyBannerView({ penalties: [] }), null);
-      assert.equal(
-        ActionablePenaltyBannerView({
-          penalties: ["5 sec time penalty", "3 seconds"],
-        }),
-        null
-      );
+  it("renders urgent red banners for drive-through and stop-and-go", async () => {
+    const node = await overlay({
+      playerPenalties: ["Drive through", "5s penalty", "Stop and go"],
     });
+    assert.ok(node !== null);
+    const joined = findTexts(node).join(" ").toUpperCase();
+    assert.ok(joined.includes("DRIVE THROUGH"));
+    assert.ok(joined.includes("STOP AND GO"));
+    assert.ok(joined.includes("URGENT"));
 
-    it("renders urgent red banners for unserved Drive Through and Stop and Go penalties", async () => {
-      const { ActionablePenaltyBannerView } =
-        await import("../components/ActionablePenaltyBanner");
-      const node = ActionablePenaltyBannerView({
-        penalties: ["Drive through", "5s penalty", "Stop and go"],
-      });
-      assert.ok(node !== null);
-
-      const texts = findTexts(node);
-      const textJoined = texts.join(" ").toUpperCase();
-      assert.ok(textJoined.includes("DRIVE THROUGH"));
-      assert.ok(textJoined.includes("STOP AND GO"));
-
-      const nodes = collectNodes(node);
-      assert.ok(
-        hasStyleProperty(nodes, "backgroundColor", "rgba(239, 68, 68, 0.2)") ||
-          hasStyleProperty(nodes, "borderColor", colors.bad) ||
-          hasStyleProperty(nodes, "color", colors.bad)
-      );
-    });
+    const nodes = collectNodes(node);
+    assert.ok(
+      hasStyleProperty(nodes, "borderColor", palette.bad) ||
+        hasStyleProperty(nodes, "backgroundColor", palette.bad) ||
+        hasStyleProperty(nodes, "color", palette.bad),
+      "actionable penalties are red"
+    );
+    // overlay must not shift layout or block taps
+    assert.ok(hasStyleProperty(nodes, "position", "absolute"));
+    assert.equal(node.props.pointerEvents, "none");
   });
 
-  describe("SafetyCarAlert", () => {
-    it("returns null when safety car is inactive or on formation lap", async () => {
-      const { SafetyCarAlertView } =
-        await import("../components/SafetyCarAlert");
-      assert.equal(
-        SafetyCarAlertView({ safetyCarStatus: "No Safety Car" }),
-        null
-      );
-      assert.equal(
-        SafetyCarAlertView({ safetyCarStatus: "Formation Lap Safety Car" }),
-        null
-      );
-      assert.equal(SafetyCarAlertView({ safetyCarStatus: "" }), null);
-    });
+  it("renders amber SC/VSC banners with badge and instruction", async () => {
+    const sc = await overlay({ safetyCarStatus: "Full Safety Car" });
+    assert.ok(sc !== null);
+    const scTexts = findTexts(sc).join(" ").toUpperCase();
+    assert.ok(scTexts.includes("SAFETY CAR"));
+    assert.ok(scTexts.includes("NO OVERTAKING"));
+    assert.ok(
+      hasStyleProperty(collectNodes(sc), "borderColor", palette.warn),
+      "safety car is amber"
+    );
 
-    it("renders compact amber banner for Full Safety Car and Virtual Safety Car", async () => {
-      const { SafetyCarAlertView } =
-        await import("../components/SafetyCarAlert");
-      const scNode = SafetyCarAlertView({ safetyCarStatus: "Full Safety Car" });
-      assert.ok(scNode !== null);
-      const scTexts = findTexts(scNode).join(" ").toUpperCase();
-      assert.ok(scTexts.includes("SAFETY CAR"));
-
-      const vscNode = SafetyCarAlertView({
-        safetyCarStatus: "Virtual Safety Car",
-      });
-      assert.ok(vscNode !== null);
-      const vscTexts = findTexts(vscNode).join(" ").toUpperCase();
-      assert.ok(vscTexts.includes("VIRTUAL SAFETY CAR"));
-
-      const scNodes = collectNodes(scNode);
-      assert.ok(
-        hasStyleProperty(scNodes, "borderColor", colors.warn) ||
-          hasStyleProperty(scNodes, "backgroundColor", colors.warn) ||
-          hasStyleProperty(scNodes, "color", colors.warn)
-      );
-    });
+    const vsc = await overlay({ safetyCarStatus: "Virtual Safety Car" });
+    assert.ok(vsc !== null);
+    assert.ok(
+      findTexts(vsc).join(" ").toUpperCase().includes("VIRTUAL SAFETY CAR")
+    );
   });
 
-  describe("Card safety car border framing", async () => {
-    it("renders default border when safety car is inactive and yellow/amber border when active", async () => {
-      const { CardView } = await import("../components/Card");
-
-      const normalCard = CardView({
-        title: "TEST",
-        children: null,
-        isSafetyCarActive: false,
-      });
-      const normalNodes = collectNodes(normalCard);
-      assert.ok(hasStyleProperty(normalNodes, "borderColor", colors.border));
-      assert.ok(!hasStyleProperty(normalNodes, "borderColor", colors.warn));
-
-      const activeCard = CardView({
-        title: "TEST",
-        children: null,
-        isSafetyCarActive: true,
-      });
-      const activeNodes = collectNodes(activeCard);
-      assert.ok(hasStyleProperty(activeNodes, "borderColor", colors.warn));
-    });
+  it("renders pitting banner with limiter text in PitAI teal", async () => {
+    const node = await overlay({ pitStatus: "pitting" });
+    assert.ok(node !== null);
+    const joined = findTexts(node).join(" ").toUpperCase();
+    assert.ok(joined.includes("PIT LANE"));
+    assert.ok(joined.includes("LIMITER"));
+    assert.ok(
+      hasStyleProperty(collectNodes(node), "borderColor", palette.accent)
+    );
   });
 
-  describe("Center Column Tactical Alerts Layout & Order", async () => {
-    it("renders actionable penalties before pitting status banner in the Center Column", async () => {
-      const { ActionablePenaltyBannerView } =
-        await import("../components/ActionablePenaltyBanner");
-      const { PittingBannerView } = await import("../components/PittingBanner");
-
-      const penaltyNode = ActionablePenaltyBannerView({
-        penalties: ["Drive through"],
-      });
-      const pittingNode = PittingBannerView({ isPitting: true });
-
-      const centerColChildren = [penaltyNode, pittingNode];
-
-      // Verify penalties come first
-      const firstTexts = findTexts(centerColChildren[0]).join(" ");
-      const secondTexts = findTexts(centerColChildren[1]).join(" ");
-
-      assert.ok(firstTexts.includes("DRIVE THROUGH"));
-      assert.ok(secondTexts.includes("PIT LANE"));
+  it("orders actionable penalties before safety car before pitting", async () => {
+    const node = await overlay({
+      playerPenalties: ["Drive through"],
+      safetyCarStatus: "Full Safety Car",
+      pitStatus: "pitting",
     });
+    const texts = findTexts(node);
+    const penaltyIdx = texts.findIndex((t) => t.includes("DRIVE THROUGH"));
+    const scIdx = texts.findIndex((t) => t.includes("SAFETY CAR ·"));
+    const pitIdx = texts.findIndex((t) => t.includes("PIT LANE"));
+    assert.ok(penaltyIdx >= 0 && scIdx > penaltyIdx && pitIdx > scIdx);
   });
 });

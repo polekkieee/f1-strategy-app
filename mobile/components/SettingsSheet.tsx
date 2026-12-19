@@ -12,12 +12,8 @@ import {
 import { LandscapeModal, LANDSCAPE_MODAL_ORIENTATIONS } from "./LandscapeModal";
 import { useShallow } from "zustand/react/shallow";
 import { testBackendConnection } from "../config";
-import {
-  useSettingsStore,
-  HUD_LAYOUT_OPTIONS,
-  type HudLayoutType,
-} from "../store/useSettingsStore";
-import { colors } from "../ui/theme";
+import { useSettingsStore } from "../store/useSettingsStore";
+import { palette, radii, spacing, type as typeScale } from "../ui/theme";
 
 export type TestStatus =
   | { kind: "idle" }
@@ -32,13 +28,11 @@ export interface SettingsSheetViewProps {
   testState: TestStatus;
   showActualTyreCompound: boolean;
   enableHapticAlerts: boolean;
-  hudLayout?: HudLayoutType;
   onDraftHostChange: (text: string) => void;
   onTestConnection: () => void;
   onSave: () => void;
   onToggleActualTyre: (val: boolean) => void;
   onToggleHaptics: (val: boolean) => void;
-  onSelectHudLayout?: (layout: HudLayoutType) => void;
   onClose: () => void;
 }
 
@@ -49,13 +43,11 @@ export function SettingsSheetView({
   testState,
   showActualTyreCompound,
   enableHapticAlerts,
-  hudLayout = "classic",
   onDraftHostChange,
   onTestConnection,
   onSave,
   onToggleActualTyre,
   onToggleHaptics,
-  onSelectHudLayout,
   onClose,
 }: SettingsSheetViewProps) {
   return (
@@ -85,7 +77,7 @@ export function SettingsSheetView({
               value={draftHost}
               onChangeText={onDraftHostChange}
               placeholder="192.168.1.50:5000"
-              placeholderTextColor={colors.muted}
+              placeholderTextColor={palette.muted}
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"
@@ -96,12 +88,12 @@ export function SettingsSheetView({
             </Text>
 
             {testState.kind === "ok" && (
-              <Text style={[s.feedback, { color: colors.good }]}>
+              <Text style={[s.feedback, { color: palette.good }]}>
                 Connected to {testState.host}
               </Text>
             )}
             {testState.kind === "error" && (
-              <Text style={[s.feedback, { color: colors.bad }]}>
+              <Text style={[s.feedback, { color: palette.bad }]}>
                 Connection failed: {testState.error}
               </Text>
             )}
@@ -114,15 +106,15 @@ export function SettingsSheetView({
                   Show Actual Tyre Compound (C1–C5)
                 </Text>
                 <Text style={s.toggleHint}>
-                  Display underlying Pirelli grade alongside tyre age in Tyre
-                  widget
+                  Display underlying Pirelli grade alongside tyre age in the
+                  tyre panel
                 </Text>
               </View>
               <Switch
                 value={showActualTyreCompound}
                 onValueChange={onToggleActualTyre}
-                trackColor={{ false: colors.border, true: colors.accent }}
-                thumbColor={colors.text}
+                trackColor={{ false: palette.border, true: palette.accent }}
+                thumbColor={palette.text}
                 accessibilityLabel="Show Actual Tyre Compound (C1–C5)"
               />
             </View>
@@ -137,49 +129,10 @@ export function SettingsSheetView({
               <Switch
                 value={enableHapticAlerts}
                 onValueChange={onToggleHaptics}
-                trackColor={{ false: colors.border, true: colors.accent }}
-                thumbColor={colors.text}
+                trackColor={{ false: palette.border, true: palette.accent }}
+                thumbColor={palette.text}
                 accessibilityLabel="Enable Haptic Alerts"
               />
-            </View>
-
-            <View style={s.divider} />
-
-            {/* HUD Rig Layout Selection */}
-            <Text style={s.sectionHeader}>HUD RIG LAYOUT</Text>
-            <Text style={s.sectionHint}>
-              Select the interface structure optimized for your rig and wheel
-              mount
-            </Text>
-
-            <View style={s.layoutGrid}>
-              {HUD_LAYOUT_OPTIONS.map((opt) => {
-                const isSelected = opt.id === hudLayout;
-                return (
-                  <Pressable
-                    key={opt.id}
-                    style={[s.layoutCard, isSelected && s.layoutCardSelected]}
-                    onPress={() => onSelectHudLayout?.(opt.id)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Select ${opt.title} layout`}
-                  >
-                    <View style={s.layoutCardHead}>
-                      <Text
-                        style={[
-                          s.layoutTitle,
-                          isSelected && s.layoutTitleSelected,
-                        ]}
-                      >
-                        {opt.title}
-                      </Text>
-                      {isSelected && (
-                        <Text style={s.layoutSelectedTag}>ACTIVE</Text>
-                      )}
-                    </View>
-                    <Text style={s.layoutSubtitle}>{opt.subtitle}</Text>
-                  </Pressable>
-                );
-              })}
             </View>
 
             <View style={s.actions}>
@@ -192,7 +145,7 @@ export function SettingsSheetView({
                 ]}
               >
                 {testState.kind === "testing" ? (
-                  <ActivityIndicator color={colors.text} size="small" />
+                  <ActivityIndicator color={palette.text} size="small" />
                 ) : (
                   <Text style={s.secondaryBtnText}>TEST CONNECTION</Text>
                 )}
@@ -214,24 +167,20 @@ export function SettingsSheet() {
     backendHost,
     showActualTyreCompound,
     enableHapticAlerts,
-    hudLayout,
     isSettingsOpen,
     setBackendHost,
     setShowActualTyreCompound,
     setEnableHapticAlerts,
-    setHudLayout,
     closeSettings,
   } = useSettingsStore(
     useShallow((s) => ({
       backendHost: s.backendHost,
       showActualTyreCompound: s.showActualTyreCompound,
       enableHapticAlerts: s.enableHapticAlerts,
-      hudLayout: s.hudLayout,
       isSettingsOpen: s.isSettingsOpen,
       setBackendHost: s.setBackendHost,
       setShowActualTyreCompound: s.setShowActualTyreCompound,
       setEnableHapticAlerts: s.setEnableHapticAlerts,
-      setHudLayout: s.setHudLayout,
       closeSettings: s.closeSettings,
     }))
   );
@@ -271,7 +220,6 @@ export function SettingsSheet() {
       testState={testState}
       showActualTyreCompound={showActualTyreCompound}
       enableHapticAlerts={enableHapticAlerts}
-      hudLayout={hudLayout}
       onDraftHostChange={(text) => {
         setDraftHost(text);
         if (testState.kind !== "idle") setTestState({ kind: "idle" });
@@ -284,9 +232,6 @@ export function SettingsSheet() {
       onToggleHaptics={(val) => {
         void setEnableHapticAlerts(val);
       }}
-      onSelectHudLayout={(layout) => {
-        void setHudLayout(layout);
-      }}
       onClose={closeSettings}
     />
   );
@@ -296,7 +241,7 @@ const s = StyleSheet.create({
   backdrop: {
     flex: 1,
     flexDirection: "row",
-    backgroundColor: "rgba(11, 17, 32, 0.78)",
+    backgroundColor: palette.scrim,
     justifyContent: "flex-end",
   },
   dismissArea: {
@@ -306,12 +251,12 @@ const s = StyleSheet.create({
     width: 440,
     maxWidth: "88%",
     height: "100%",
-    backgroundColor: colors.card,
+    backgroundColor: palette.panel,
     borderLeftWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 12,
+    borderColor: palette.border,
+    paddingHorizontal: spacing.xxl,
+    paddingTop: spacing.xl,
+    paddingBottom: spacing.lg,
   },
   scrollBody: {
     flex: 1,
@@ -326,7 +271,7 @@ const s = StyleSheet.create({
     marginBottom: 16,
   },
   title: {
-    color: colors.text,
+    color: palette.text,
     fontSize: 16,
     fontWeight: "900",
     letterSpacing: 1.2,
@@ -334,30 +279,28 @@ const s = StyleSheet.create({
   closeBtn: {
     paddingVertical: 6,
     paddingHorizontal: 10,
-    backgroundColor: colors.bg,
-    borderRadius: 6,
+    backgroundColor: palette.bg,
+    borderRadius: radii.md,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: palette.border,
   },
   closeText: {
-    color: colors.muted,
+    color: palette.muted,
     fontSize: 11,
     fontWeight: "700",
     letterSpacing: 0.8,
   },
   label: {
-    color: colors.muted,
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 0.8,
-    marginBottom: 6,
+    ...typeScale.label,
+    color: palette.muted,
+    marginBottom: spacing.sm,
   },
   input: {
-    backgroundColor: colors.bg,
+    backgroundColor: palette.bg,
     borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 8,
-    color: colors.text,
+    borderColor: palette.border,
+    borderRadius: radii.md,
+    color: palette.text,
     fontSize: 14,
     fontWeight: "600",
     paddingHorizontal: 12,
@@ -365,7 +308,7 @@ const s = StyleSheet.create({
     fontFamily: "monospace",
   },
   hint: {
-    color: colors.muted,
+    color: palette.muted,
     fontSize: 11,
     marginTop: 6,
   },
@@ -376,7 +319,7 @@ const s = StyleSheet.create({
   },
   divider: {
     height: 1,
-    backgroundColor: colors.border,
+    backgroundColor: palette.border,
     marginVertical: 14,
   },
   toggleRow: {
@@ -390,66 +333,13 @@ const s = StyleSheet.create({
     marginRight: 16,
   },
   toggleLabel: {
-    color: colors.text,
+    color: palette.text,
     fontSize: 13,
     fontWeight: "700",
   },
   toggleHint: {
-    color: colors.muted,
+    color: palette.muted,
     fontSize: 10,
-    marginTop: 2,
-  },
-  sectionHeader: {
-    color: colors.text,
-    fontSize: 12,
-    fontWeight: "800",
-    letterSpacing: 0.8,
-    marginBottom: 2,
-    marginTop: 4,
-  },
-  sectionHint: {
-    color: colors.muted,
-    fontSize: 10,
-    marginBottom: 8,
-  },
-  layoutGrid: {
-    gap: 6,
-    marginBottom: 6,
-  },
-  layoutCard: {
-    backgroundColor: colors.bg,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    borderRadius: 8,
-    paddingVertical: 7,
-    paddingHorizontal: 10,
-  },
-  layoutCardSelected: {
-    borderColor: colors.accent,
-    backgroundColor: "#112240",
-  },
-  layoutCardHead: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  layoutTitle: {
-    color: colors.text,
-    fontSize: 12,
-    fontWeight: "800",
-  },
-  layoutTitleSelected: {
-    color: colors.accent,
-  },
-  layoutSelectedTag: {
-    color: colors.accent,
-    fontSize: 9,
-    fontWeight: "900",
-    letterSpacing: 0.5,
-  },
-  layoutSubtitle: {
-    color: colors.muted,
-    fontSize: 9,
     marginTop: 2,
   },
   actions: {
@@ -460,15 +350,15 @@ const s = StyleSheet.create({
   secondaryBtn: {
     flex: 1,
     paddingVertical: 10,
-    borderRadius: 8,
+    borderRadius: radii.md,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.bg,
+    borderColor: palette.border,
+    backgroundColor: palette.bg,
     alignItems: "center",
     justifyContent: "center",
   },
   secondaryBtnText: {
-    color: colors.text,
+    color: palette.text,
     fontWeight: "800",
     fontSize: 11,
     letterSpacing: 0.6,
@@ -476,13 +366,13 @@ const s = StyleSheet.create({
   primaryBtn: {
     flex: 1,
     paddingVertical: 10,
-    borderRadius: 8,
-    backgroundColor: colors.accent,
+    borderRadius: radii.md,
+    backgroundColor: palette.accent,
     alignItems: "center",
     justifyContent: "center",
   },
   primaryBtnText: {
-    color: colors.bg,
+    color: palette.onAccent,
     fontWeight: "900",
     fontSize: 12,
     letterSpacing: 0.8,

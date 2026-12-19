@@ -3,14 +3,20 @@ import { LandscapeModal, LANDSCAPE_MODAL_ORIENTATIONS } from "./LandscapeModal";
 import { useShallow } from "zustand/react/shallow";
 import { useRaceStore } from "../store/useRaceStore";
 import { usePostRaceStore } from "../store/usePostRaceStore";
-import { colors } from "../ui/theme";
+import {
+  palette,
+  radii,
+  spacing,
+  tabularNums,
+  type as typeScale,
+} from "../ui/theme";
 
 const getWearColor = (wearPercentage: number) =>
   wearPercentage >= 70
-    ? colors.bad
+    ? palette.bad
     : wearPercentage >= 50
-      ? colors.warn
-      : colors.good;
+      ? palette.warn
+      : palette.good;
 
 export interface PostRaceSummaryViewProps {
   isOpen: boolean;
@@ -100,7 +106,7 @@ export function PostRaceSummaryView({
                 <Text
                   style={[
                     s.metricValue,
-                    totalPenaltySeconds > 0 && { color: colors.bad },
+                    totalPenaltySeconds > 0 && { color: palette.bad },
                   ]}
                 >
                   {penaltyDisplay}
@@ -193,7 +199,7 @@ const s = StyleSheet.create({
   backdrop: {
     flex: 1,
     flexDirection: "row",
-    backgroundColor: "rgba(11, 17, 32, 0.78)",
+    backgroundColor: palette.scrim,
   },
   dismissArea: {
     flex: 1,
@@ -202,10 +208,10 @@ const s = StyleSheet.create({
     width: 440,
     maxWidth: "88%",
     height: "100%",
-    backgroundColor: colors.card,
+    backgroundColor: palette.panel,
     borderLeftWidth: 1,
-    borderColor: colors.border,
-    padding: 16,
+    borderColor: palette.border,
+    padding: spacing.xl,
     justifyContent: "space-between",
   },
   header: {
@@ -215,13 +221,13 @@ const s = StyleSheet.create({
     marginBottom: 10,
   },
   title: {
-    color: colors.text,
+    color: palette.text,
     fontSize: 14,
     fontWeight: "800",
     letterSpacing: 1.2,
   },
   subtitle: {
-    color: colors.muted,
+    color: palette.muted,
     fontSize: 11,
     fontWeight: "600",
     marginTop: 2,
@@ -229,12 +235,12 @@ const s = StyleSheet.create({
   closeBtn: {
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 6,
+    borderRadius: radii.md,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: palette.border,
   },
   closeText: {
-    color: colors.muted,
+    color: palette.muted,
     fontSize: 11,
     fontWeight: "700",
     letterSpacing: 0.8,
@@ -244,26 +250,24 @@ const s = StyleSheet.create({
     marginVertical: 4,
   },
   heroCard: {
-    backgroundColor: colors.bg,
+    backgroundColor: palette.bg,
     borderWidth: 1,
-    borderColor: colors.accent,
-    borderRadius: 10,
+    borderColor: palette.accent,
+    borderRadius: radii.md,
     paddingVertical: 12,
     alignItems: "center",
     marginBottom: 10,
   },
   heroLabel: {
-    color: colors.muted,
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 1.2,
+    ...typeScale.labelCompact,
+    color: palette.muted,
   },
   heroPosition: {
-    color: colors.accent,
+    color: palette.accent,
     fontSize: 36,
     fontWeight: "900",
     letterSpacing: 1,
-    fontVariant: ["tabular-nums"],
+    ...tabularNums,
   },
   metricsRow: {
     flexDirection: "row",
@@ -272,46 +276,46 @@ const s = StyleSheet.create({
   },
   metricBox: {
     flex: 1,
-    backgroundColor: colors.bg,
+    backgroundColor: palette.bg,
     borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 8,
+    borderColor: palette.border,
+    borderRadius: radii.md,
     padding: 8,
     alignItems: "center",
   },
   metricLabel: {
-    color: colors.muted,
+    color: palette.muted,
     fontSize: 10,
     fontWeight: "700",
     letterSpacing: 0.8,
     marginBottom: 4,
   },
   metricValue: {
-    color: colors.text,
+    color: palette.text,
     fontSize: 16,
     fontWeight: "800",
-    fontVariant: ["tabular-nums"],
+    ...tabularNums,
   },
   penaltyBox: {
-    backgroundColor: "rgba(239, 68, 68, 0.1)",
+    backgroundColor: palette.badTint,
     borderWidth: 1,
-    borderColor: colors.bad,
-    borderRadius: 8,
+    borderColor: palette.bad,
+    borderRadius: radii.md,
     padding: 8,
     marginBottom: 10,
   },
   penaltyBoxClean: {
-    backgroundColor: "rgba(34, 197, 94, 0.1)",
-    borderColor: colors.good,
+    backgroundColor: palette.goodTint,
+    borderColor: palette.good,
   },
   penaltyItem: {
-    color: colors.bad,
+    color: palette.bad,
     fontSize: 11,
     fontWeight: "600",
     marginTop: 2,
   },
   penaltyCleanText: {
-    color: colors.good,
+    color: palette.good,
     fontSize: 11,
     fontWeight: "700",
     marginTop: 2,
@@ -321,11 +325,9 @@ const s = StyleSheet.create({
     marginBottom: 10,
   },
   sectionHeader: {
-    color: colors.muted,
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 1,
-    marginBottom: 6,
+    ...typeScale.labelCompact,
+    color: palette.muted,
+    marginBottom: spacing.sm,
   },
   tyresGrid: {
     flexDirection: "row",
@@ -334,14 +336,14 @@ const s = StyleSheet.create({
   tyreCorner: {
     flex: 1,
     borderWidth: 1.5,
-    borderRadius: 6,
+    borderRadius: radii.md,
     paddingVertical: 6,
     paddingHorizontal: 4,
     alignItems: "center",
-    backgroundColor: colors.bg,
+    backgroundColor: palette.bg,
   },
   tyreCornerLabel: {
-    color: colors.muted,
+    color: palette.muted,
     fontSize: 9,
     fontWeight: "800",
   },
@@ -349,22 +351,22 @@ const s = StyleSheet.create({
     fontSize: 14,
     fontWeight: "800",
     marginTop: 2,
-    fontVariant: ["tabular-nums"],
+    ...tabularNums,
   },
   footer: {
     paddingTop: 8,
     borderTopWidth: 1,
-    borderColor: colors.border,
+    borderColor: palette.border,
   },
   dismissBtn: {
-    backgroundColor: colors.accent,
-    borderRadius: 8,
+    backgroundColor: palette.accent,
+    borderRadius: radii.md,
     alignItems: "center",
     justifyContent: "center",
     paddingVertical: 10,
   },
   dismissBtnText: {
-    color: colors.bg,
+    color: palette.onAccent,
     fontWeight: "900",
     fontSize: 12,
     letterSpacing: 1,

@@ -81,3 +81,15 @@ export function evaluateHapticTransitions(
 
   return events;
 }
+
+/** Short confirmation pulse for a radio prompt tap (gated by the setting). */
+export async function triggerPromptHaptic(
+  backend: HapticBackend = defaultBackend
+): Promise<void> {
+  if (!useSettingsStore.getState().enableHapticAlerts) return;
+  try {
+    await backend.impactAsync(Haptics.ImpactFeedbackStyle?.Heavy ?? "heavy");
+  } catch {
+    // Gracefully ignore haptic failures on unsupported platforms
+  }
+}

@@ -3,55 +3,29 @@ import assert from "node:assert/strict";
 import { useRaceStore } from "../store/useRaceStore";
 import { usePostRaceStore } from "../store/usePostRaceStore";
 import { attachSessionLifecycleObserver } from "../hooks/useSessionLifecycle";
+import { buildConnection } from "../utils/dashData";
+import { findPressables, findTexts } from "./jsxHelpers";
 
-function collectNodes(element: any, acc: any[] = []): any[] {
-  if (!element) return acc;
-  if (typeof element === "string" || typeof element === "number") {
-    acc.push({ text: String(element) });
-    return acc;
-  }
-  if (element.props) {
-    if (element.props.style) {
-      acc.push({
-        style: element.props.style,
-        children: element.props.children,
-      });
-    }
-    if (element.props.children) {
-      if (Array.isArray(element.props.children)) {
-        element.props.children.forEach((c: any) => collectNodes(c, acc));
-      } else {
-        collectNodes(element.props.children, acc);
-      }
-    }
-  }
-  return acc;
+const NOW = 1_700_000_000_000;
+
+async function statusStrip(sessionStatus: string, onOpenSummary = () => {}) {
+  const { StatusStripView } = await import(
+    "../components/dash/StatusStrip"
+  );
+  return StatusStripView({
+    connection: buildConnection(true, NOW, NOW),
+    trackText: "Silverstone",
+    sessionText: "Race",
+    lapText: "LAP 52/52",
+    weatherText: "CLEAR",
+    rainText: "NO RAIN FCST",
+    isCompleted: sessionStatus.toLowerCase() === "completed",
+    onOpenSettings: () => {},
+    onOpenSummary,
+  });
 }
 
-function findTexts(element: any): string[] {
-  const nodes = collectNodes(element);
-  return nodes
-    .filter((n) => typeof n.text === "string")
-    .map((n) => n.text.trim())
-    .filter(Boolean);
-}
-
-function findPressables(element: any, acc: any[] = []): any[] {
-  if (!element) return acc;
-  if (element.props?.onPress) {
-    acc.push(element);
-  }
-  if (element.props?.children) {
-    if (Array.isArray(element.props.children)) {
-      element.props.children.forEach((c: any) => findPressables(c, acc));
-    } else {
-      findPressables(element.props.children, acc);
-    }
-  }
-  return acc;
-}
-
-describe("HeaderBar Post-Race Summary Action Button & Full Lifecycle (Seam 3)", () => {
+describe("StatusStrip post-race summary action & lifecycle", () => {
   beforeEach(() => {
     usePostRaceStore.getState().reset();
     useRaceStore.setState({
@@ -71,160 +45,121 @@ describe("HeaderBar Post-Race Summary Action Button & Full Lifecycle (Seam 3)", 
     });
   });
 
-  describe("HeaderBarView", () => {
-    it("does not render POST-RACE SUMMARY button when sessionStatus is active", async () => {
-      const { HeaderBarView } = await import("../components/HeaderBar");
+  it("does not render POST-RACE SUMMARY button when session is active", async () => {
+    const texts = findTexts(await statusStrip("active")).map((t) =>
+      t.toUpperCase()
+    );
+    assert.ok(!texts.some((t) => t.includes("POST-RACE SUMMARY")));
+    assert.ok(texts.includes("LIVE"));
+    assert.ok(texts.includes("LAP 52/52"));
+  });
 
-      const node = HeaderBarView({
-        isConnected: true,
-        trackName: "Silverstone",
-        sessionType: "Race",
-        currentLap: 25,
-        totalLaps: 52,
-        sessionStatus: "active",
-        age: 0,
-        stale: false,
-        onOpenSettings: () => {},
+  it("renders POST-RACE SUMMARY button when completed and it opens the summary", async () => {
+    let summaryOpened = false;
+    const node = await statusStrip("completed", () => {
+      summaryOpened = true;
+    });
+    const texts = findTexts(node).map((t) => t.toUpperCase());
+    assert.ok(texts.some((t) => t.includes("POST-RACE SUMMARY")));
+
+    const summaryBtn = findPressables(node).find((p) =>
+      findTexts(p).some((t) => t.toUpperCase().includes("POST-RACE SUMMARY"))
+    );
+    assert.ok(summaryBtn, "POST-RACE SUMMARY button must be interactive");
+    summaryBtn.props.onPress();
+    assert.equal(summaryOpened, true);
+  });
+
+  it("connection pill labels disconnected/waiting/stale/live and opens settings", async () => {
+    const { StatusStripView } = await import(
+      "../components/dash/StatusStrip"
+    );
+    let settingsOpened = 0;
+    const render = (connection: ReturnType<typeof buildConnection>) =>
+      StatusStripView({
+        connection,
+        trackText: "—",
+        sessionText: "—",
+        lapText: "LAP –/–",
+        weatherText: "—",
+        rainText: "—",
+        isCompleted: false,
+        onOpenSettings: () => {
+          settingsOpened += 1;
+        },
         onOpenSummary: () => {},
       });
 
-      const texts = findTexts(node).map((t) => t.toUpperCase());
-      assert.ok(
-        !texts.some((t) => t.includes("POST-RACE SUMMARY")),
-        "Must not show POST-RACE SUMMARY button during active session"
-      );
-    });
+    assert.ok(
+      findTexts(render(buildConnection(false, 0, NOW))).some((t) =>
+        t.includes("DISCONNECTED · TAP TO CONFIGURE")
+      )
+    );
+    assert.ok(
+      findTexts(render(buildConnection(true, 0, NOW))).includes(
+        "WAITING FOR DATA"
+      )
+    );
+    assert.ok(
+      findTexts(render(buildConnection(true, NOW - 7000, NOW))).includes(
+        "STALE 7s"
+      )
+    );
 
-    it("renders POST-RACE SUMMARY action button when sessionStatus is completed", async () => {
-      const { HeaderBarView } = await import("../components/HeaderBar");
-
-      let summaryOpened = false;
-      const node = HeaderBarView({
-        isConnected: true,
-        trackName: "Silverstone",
-        sessionType: "Race",
-        currentLap: 52,
-        totalLaps: 52,
-        sessionStatus: "completed",
-        age: 0,
-        stale: false,
-        onOpenSettings: () => {},
-        onOpenSummary: () => {
-          summaryOpened = true;
-        },
-      });
-
-      const texts = findTexts(node).map((t) => t.toUpperCase());
-      assert.ok(
-        texts.some((t) => t.includes("POST-RACE SUMMARY")),
-        "Must display POST-RACE SUMMARY button when sessionStatus === 'completed'"
-      );
-
-      const pressables = findPressables(node);
-      const summaryBtn = pressables.find((p) => {
-        const btnTexts = findTexts(p).map((t) => t.toUpperCase());
-        return btnTexts.some((t) => t.includes("POST-RACE SUMMARY"));
-      });
-
-      assert.ok(summaryBtn, "POST-RACE SUMMARY button must be interactive");
-      summaryBtn.props.onPress();
-      assert.equal(
-        summaryOpened,
-        true,
-        "Pressing POST-RACE SUMMARY must trigger onOpenSummary"
-      );
-    });
+    const pill = findPressables(render(buildConnection(false, 0, NOW))).find(
+      (p) =>
+        String(p.props.accessibilityLabel ?? "").includes("Connection status")
+    );
+    assert.ok(pill);
+    pill.props.onPress();
+    assert.equal(settingsOpened, 1);
   });
 
-  describe("Session Completion Lifecycle & Re-opening Flow", () => {
-    it("auto-opens on completion, allows manual dismissal to inspect HUD, and re-opens via action button", async () => {
-      const detach = attachSessionLifecycleObserver(
-        useRaceStore,
-        usePostRaceStore
-      );
-      const { HeaderBarView } = await import("../components/HeaderBar");
+  it("auto-opens on completion, allows dismissal, re-opens via strip button", async () => {
+    const detach = attachSessionLifecycleObserver(
+      useRaceStore,
+      usePostRaceStore
+    );
 
-      // 1. Initial active state: modal is closed, header has no summary button
-      assert.equal(usePostRaceStore.getState().isSummaryOpen, false);
-      let headerNode = HeaderBarView({
-        isConnected: true,
-        trackName: "Silverstone",
-        sessionType: "Race",
-        currentLap: 51,
-        totalLaps: 52,
-        sessionStatus: useRaceStore.getState().sessionStatus,
-        age: 0,
-        stale: false,
-        onOpenSettings: () => {},
-        onOpenSummary: usePostRaceStore.getState().openSummary,
-      });
-      assert.ok(
-        !findTexts(headerNode).some((t) =>
-          t.toUpperCase().includes("POST-RACE SUMMARY")
-        )
-      );
+    assert.equal(usePostRaceStore.getState().isSummaryOpen, false);
+    let node = await statusStrip(
+      useRaceStore.getState().sessionStatus,
+      usePostRaceStore.getState().openSummary
+    );
+    assert.ok(
+      !findTexts(node).some((t) => t.toUpperCase().includes("POST-RACE SUMMARY"))
+    );
 
-      // 2. Session completes (SEND packet): observer automatically opens Post-Race Summary
-      useRaceStore.getState().updateTelemetry({ sessionStatus: "completed" });
-      assert.equal(
-        usePostRaceStore.getState().isSummaryOpen,
-        true,
-        "Observer must automatically open Post-Race Summary on session completion"
-      );
+    useRaceStore.getState().updateTelemetry({ sessionStatus: "completed" });
+    assert.equal(usePostRaceStore.getState().isSummaryOpen, true);
 
-      // 3. Driver dismisses summary to inspect frozen HUD canvas
-      usePostRaceStore.getState().closeSummary();
-      assert.equal(
-        usePostRaceStore.getState().isSummaryOpen,
-        false,
-        "Dismiss button must close modal sheet"
-      );
+    usePostRaceStore.getState().closeSummary();
+    assert.equal(usePostRaceStore.getState().isSummaryOpen, false);
 
-      // 4. Repeated telemetry packets while session is completed do NOT re-open modal
-      useRaceStore
-        .getState()
-        .updateTelemetry({ sessionStatus: "completed", timestamp: 99999 });
-      assert.equal(
-        usePostRaceStore.getState().isSummaryOpen,
-        false,
-        "Repeated updates must not re-open dismissed sheet"
-      );
+    useRaceStore
+      .getState()
+      .updateTelemetry({ sessionStatus: "completed", timestamp: 99999 });
+    assert.equal(
+      usePostRaceStore.getState().isSummaryOpen,
+      false,
+      "repeated updates must not re-open dismissed sheet"
+    );
 
-      // 5. HeaderBar now displays POST-RACE SUMMARY action button
-      headerNode = HeaderBarView({
-        isConnected: true,
-        trackName: "Silverstone",
-        sessionType: "Race",
-        currentLap: 52,
-        totalLaps: 52,
-        sessionStatus: useRaceStore.getState().sessionStatus,
-        age: 0,
-        stale: false,
-        onOpenSettings: () => {},
-        onOpenSummary: usePostRaceStore.getState().openSummary,
-      });
-      const summaryBtn = findPressables(headerNode).find((p) =>
-        findTexts(p).some((t) => t.toUpperCase().includes("POST-RACE SUMMARY"))
-      );
-      assert.ok(
-        summaryBtn,
-        "Header must offer POST-RACE SUMMARY button when sessionStatus === 'completed'"
-      );
+    node = await statusStrip(
+      useRaceStore.getState().sessionStatus,
+      usePostRaceStore.getState().openSummary
+    );
+    const summaryBtn = findPressables(node).find((p) =>
+      findTexts(p).some((t) => t.toUpperCase().includes("POST-RACE SUMMARY"))
+    );
+    assert.ok(summaryBtn);
+    summaryBtn.props.onPress();
+    assert.equal(usePostRaceStore.getState().isSummaryOpen, true);
 
-      // 6. Driver clicks POST-RACE SUMMARY button to re-open summary sheet
-      summaryBtn.props.onPress();
-      assert.equal(
-        usePostRaceStore.getState().isSummaryOpen,
-        true,
-        "Clicking header action button must re-open summary sheet"
-      );
+    useRaceStore.getState().updateTelemetry({ sessionStatus: "active" });
+    assert.equal(usePostRaceStore.getState().isSummaryOpen, false);
+    assert.equal(usePostRaceStore.getState().hasAutoOpened, false);
 
-      // 7. SSTA packet arrives -> new session resets lifecycle
-      useRaceStore.getState().updateTelemetry({ sessionStatus: "active" });
-      assert.equal(usePostRaceStore.getState().isSummaryOpen, false);
-      assert.equal(usePostRaceStore.getState().hasAutoOpened, false);
-
-      detach();
-    });
+    detach();
   });
 });
