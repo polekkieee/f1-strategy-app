@@ -99,7 +99,12 @@ class RaceStateStore {
 
   #notify() {
     for (const listener of this.#listeners) {
-      listener(this.#state);
+      try {
+        listener(this.#state);
+      } catch (error) {
+        // One broken listener must not block the others or the caller.
+        console.error("Race state listener error:", error.message);
+      }
     }
   }
 }

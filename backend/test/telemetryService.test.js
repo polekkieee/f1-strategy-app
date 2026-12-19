@@ -917,4 +917,41 @@ describe("processPacket - Session Lifecycle State Retention (Post-Race Freeze & 
     assert.equal(raceStore.state.bestLapTime, 92);
     assert.equal(raceStore.state.lastLapTime, 92);
   });
+
+  it("survives malformed packets instead of throwing", () => {
+    const malformed = [
+      null,
+      undefined,
+      {},
+      { m_header: { m_packetId: 2 } }, // lap data without m_lapData
+      {
+        m_header: { m_packetId: 10, m_playerCarIndex: 0 },
+        m_carDamageData: [{}],
+      },
+      { m_header: { m_packetId: 11, m_playerCarIndex: 0 }, m_carIdx: 0 },
+      {
+        m_header: { m_packetId: 1 },
+        m_weatherForecastSamples: [null, undefined],
+        m_numWeatherForecastSamples: 2,
+      },
+    ];
+    for (const packet of malformed) {
+      assert.doesNotThrow(() => processPacket(raceStore.state, packet));
+    }
+  });
+
+  it("finds rivals by car index when positions transiently duplicate", () => {
+    // Player is car 0 in P2; car 1 also claims P2 (pit-stop transient).
+    const packet = createLapDataPacket({
+      carOverrides: {
+        0: { m_carPosition: 2, m_currentLapNum: 5 },
+        1: { m_carPosition: 2, m_currentLapNum: 5 },
+        2: { m_carPosition: 1, m_currentLapNum: 5 },
+        3: { m_carPosition: 3, m_currentLapNum: 5 },
+      },
+    });
+    processPacket(raceStore.state, packet);
+    assert.equal(raceStore.state.carAheadIndex, 2);
+    assert.equal(raceStore.state.carBehindIndex, 1);
+  });
 });

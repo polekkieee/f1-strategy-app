@@ -10,7 +10,7 @@ function initializeWebSocket(server, { getSnapshot } = {}) {
     clientTracking: true,
     // Clients never need to send us anything large; cap frames to avoid
     // a stray/malicious client exhausting memory on the LAN.
-    maxPayload: 64 * 1024,
+    maxPayload: 1024,
   });
 
   wss.on("connection", (ws, req) => {
@@ -43,7 +43,9 @@ function initializeWebSocket(server, { getSnapshot } = {}) {
     // Handle incoming messages
     ws.on("message", (message) => {
       try {
-        console.log("📨 Received:", message.toString());
+        // Never log message content (log spam / terminal escape injection);
+        // inbound messages currently have no function anyway.
+        console.log(`📨 Received ${message.length} bytes (ignored)`);
 
         // Parse message if needed
         // const parsedMessage = JSON.parse(message);

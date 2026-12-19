@@ -1,12 +1,11 @@
 import express from "express";
 import http from "http";
-import cors from "cors";
 import {
   start as startTelemetry,
   stop as stopTelemetry,
 } from "./telemetryService.js";
 import { initializeWebSocket, broadcast } from "./websocketServer.js";
-import { suggestAiRaceStrategy } from "./strategyAI.js";
+import { suggestAiRaceStrategy, isAiConfigured } from "./strategyAI.js";
 import { raceStore } from "./raceStateStore.js";
 
 // Create Express app and HTTP server
@@ -14,7 +13,9 @@ const app = express();
 const server = http.createServer(app);
 
 // Add middleware
-app.use(cors()); // Enable CORS for all routes
+// No CORS: the only client is the native app, which does not need it.
+// Leaving CORS open would let any website in a browser on this machine
+// call the AI endpoint and read the response.
 app.use(express.json({ limit: "16kb" })); // Parse JSON bodies (strategy requests carry no payload)
 
 // Add basic health check endpoint
@@ -25,6 +26,7 @@ app.get("/health", (req, res) => {
 // Generate strategy endpoint
 // ensure cooldown on AI api calls
 let lastStrategyRequest = 0;
+let strategyInFlight = false;
 const COOLDOWN_MS = 15000; // 15 seconds
 
 app.post("/api/generate-strategy", async (req, res) => {
@@ -34,6 +36,18 @@ app.post("/api/generate-strategy", async (req, res) => {
       .status(429)
       .json({ error: "Strategy AI is on cooldown.", retryAfterMs: wait });
   }
+  if (!isAiConfigured()) {
+    return res
+      .status(503)
+      .json({
+        error: "Strategy AI is not configured (missing OPENAI_API_KEY).",
+      });
+  }
+  if (strategyInFlight) {
+    return res
+      .status(429)
+      .json({ error: "Strategy AI is already working.", retryAfterMs: 3000 });
+  }
   // Do not burn an AI call (or the cooldown) before any session data exists.
   if (!raceStore.state.trackName || raceStore.state.currentLap < 1) {
     return res.status(409).json({
@@ -42,6 +56,7 @@ app.post("/api/generate-strategy", async (req, res) => {
     });
   }
   lastStrategyRequest = Date.now();
+  strategyInFlight = true;
 
   try {
     const snapshot = structuredClone(raceStore.state);
@@ -58,6 +73,8 @@ app.post("/api/generate-strategy", async (req, res) => {
     console.error("Error generating strategy:", error);
     lastStrategyRequest = Date.now() - COOLDOWN_MS + 3000; // allow a retry after 3 s
     res.status(500).json({ error: "Failed to generate strategy" });
+  } finally {
+    strategyInFlight = false;
   }
 });
 

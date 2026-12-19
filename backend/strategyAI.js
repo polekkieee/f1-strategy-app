@@ -6,11 +6,22 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-  timeout: 20_000, // match the mobile client's 20s abort
-  maxRetries: 1,
-});
+// Lazy client: a missing OPENAI_API_KEY must not crash the whole backend
+// (telemetry/WS/health should keep working; only the AI feature is off).
+let openai = null;
+export function isAiConfigured() {
+  return Boolean(process.env.OPENAI_API_KEY);
+}
+function getOpenAiClient() {
+  if (!openai) {
+    openai = new OpenAI({
+      apiKey: process.env.OPENAI_API_KEY,
+      timeout: 20_000, // match the mobile client's 20s abort
+      maxRetries: 1,
+    });
+  }
+  return openai;
+}
 const ERS_MAX_JOULES = 4_000_000;
 
 const SuggestRaceStrategyOutput = z.object({
@@ -106,7 +117,7 @@ function sanitize(plan, s) {
 }
 
 export async function suggestAiRaceStrategy(state) {
-  const response = await openai.responses.parse({
+  const response = await getOpenAiClient().responses.parse({
     model: "gpt-4o-mini",
     input: [
       { role: "system", content: SYSTEM_PROMPT },

@@ -1,11 +1,8 @@
-import {
-  F1TelemetryClient,
-  constants,
-} from "@deltazeroproduction/f1-udp-parser";
+import dgram from "node:dgram";
+import { F1TelemetryClient } from "@deltazeroproduction/f1-udp-parser";
 import { F1_25_CONSTANTS, F1_25_HELPERS } from "./udpAppendices.js";
 import { raceStore, resetState } from "./raceStateStore.js";
 
-const { PACKETS } = constants;
 const { PACKET_IDS } = F1_25_CONSTANTS;
 
 const ACTIONABLE_PENALTIES = {
@@ -18,7 +15,7 @@ function removeFirstPlayerPenalty(state, penalty) {
   if (idx !== -1) state.playerPenalties.splice(idx, 1);
 }
 
-let client = null;
+let socket = null;
 
 function getPacketTimestamp(packet) {
   const sessionTime = packet?.m_header?.m_sessionTime;
@@ -42,7 +39,7 @@ function resolveTyreCompounds(entry) {
   };
 }
 
-function updateGridOrder(state, lapDataPacket, playerPosition) {
+function updateGridOrder(state, lapDataPacket, playerCarIndex) {
   if (!lapDataPacket || !Array.isArray(lapDataPacket.m_lapData)) {
     state.carAheadIndex = -1;
     state.carBehindIndex = -1;
@@ -51,14 +48,17 @@ function updateGridOrder(state, lapDataPacket, playerPosition) {
 
   const cars = lapDataPacket.m_lapData
     .map((car, idx) => ({
-      position: car.m_carPosition, // 1 = leader, 22 = last
-      playerIndex: idx, // 0
+      position: car?.m_carPosition ?? 0, // 1 = leader, 22 = last
+      playerIndex: idx,
     }))
     .filter((c) => c.position > 0) // ignore invalids
     .sort((a, b) => a.position - b.position);
 
-  // Locate player in sorted active race order and resolve adjacent rivals
-  const playerGridIndex = cars.findIndex((c) => c.position === playerPosition);
+  // Locate the player by car index (positions can transiently duplicate
+  // during pit stops/retirements, which would pick the wrong rival).
+  const playerGridIndex = cars.findIndex(
+    (c) => c.playerIndex === playerCarIndex
+  );
   const indexAhead = playerGridIndex - 1;
   const indexBehind = playerGridIndex !== -1 ? playerGridIndex + 1 : -1;
 
@@ -73,26 +73,6 @@ function updateGridOrder(state, lapDataPacket, playerPosition) {
 function checkGridIndexBounds(index, cars) {
   return index >= 0 && index < cars.length ? cars[index].playerIndex : -1;
 }
-
-/*
- *   'port' is optional, defaults to 20777
- *   'bigintEnabled' is optional, setting it to false makes the parser skip bigint values,
- *                   defaults to true
- *   'forwardAddresses' is optional, it's an array of Address objects to forward unparsed telemetry to. each address object is comprised of a port and an optional ip address
- *                   defaults to undefined
- *   'skipParsing' is optional, setting it to true will make the client not parse and emit content. You can consume telemetry data using forwardAddresses instead.
- *                   defaults to false
- */
-
-// client.on(PACKETS.participants, nothing);
-// client.on(PACKETS.motion, nothing);
-// client.on(PACKETS.carSetups, nothing);
-// client.on(PACKETS.carTelemetry, nothing);
-// client.on(PACKETS.finalClassification, nothing);
-// client.on(PACKETS.lobbyInfo, nothing);
-// client.on(PACKETS.sessionHistory, nothing);
-// client.on(PACKETS.motionEx, nothing);
-// function nothing() { }
 
 function handleSession(state, sessionData) {
   state.timestamp = getPacketTimestamp(sessionData);
@@ -112,7 +92,8 @@ function handleSession(state, sessionData) {
 
   state.weatherForecast = rawSamples
     .filter(
-      (f) => f.m_sessionType === sessionData.m_sessionType && f.m_timeOffset > 0
+      (f) =>
+        f && f.m_sessionType === sessionData.m_sessionType && f.m_timeOffset > 0
     )
     .map((forecast) => ({
       TimeOffsetMinutes: forecast.m_timeOffset,
@@ -135,7 +116,7 @@ function handleLapData(state, lapData) {
   if (!me) return;
 
   state.playerPosition = me.m_carPosition;
-  updateGridOrder(state, lapData, state.playerPosition);
+  updateGridOrder(state, lapData, playerCarIndex);
 
   state.pitStatus = me.m_pitStatus !== 0 ? "pitting" : "none"; // 1 = pit lane, 2 = pit area
   state.numPitStopsTaken = me.m_numPitStops;
@@ -267,10 +248,10 @@ function handleCarDamage(state, carDamageData) {
   if (damage.m_ersFault) state.carDamage.push("(Irreparable) ERS fault");
 
   // Wheel array order in F1 UDP: [0]: RL, [1]: RR, [2]: FL, [3]: FR
-  state.tireWearLR = clampWear(damage.m_tyresWear[0]);
-  state.tireWearRR = clampWear(damage.m_tyresWear[1]);
-  state.tireWearLF = clampWear(damage.m_tyresWear[2]);
-  state.tireWearRF = clampWear(damage.m_tyresWear[3]);
+  state.tireWearLR = clampWear(damage.m_tyresWear?.[0]);
+  state.tireWearRR = clampWear(damage.m_tyresWear?.[1]);
+  state.tireWearLF = clampWear(damage.m_tyresWear?.[2]);
+  state.tireWearRF = clampWear(damage.m_tyresWear?.[3]);
 }
 
 function handleCarTelemetry(state, carTelemetryData) {
@@ -340,8 +321,8 @@ function handleTyreSets(state, tyreSetsData) {
   if (tyreSetsData.m_carIdx === playerCarIndex) {
     state.timestamp = getPacketTimestamp(tyreSetsData);
     state.availableTires = [];
-    tyreSetsData.m_tyreSetData.forEach((set) => {
-      if (!set.m_fitted && set.m_available) {
+    (tyreSetsData.m_tyreSetData ?? []).forEach((set) => {
+      if (set && !set.m_fitted && set.m_available) {
         state.availableTires.push({
           ...resolveTyreCompounds(set),
           wear: set.m_wear,
@@ -358,6 +339,16 @@ export function processPacket(state, packet) {
     return state;
   }
 
+  try {
+    return dispatchPacket(state, packet);
+  } catch (error) {
+    // A malformed packet must never take the backend down; drop it.
+    console.error("Dropping malformed telemetry packet:", error.message);
+    return state;
+  }
+}
+
+function dispatchPacket(state, packet) {
   switch (packet.m_header.m_packetId) {
     case PACKET_IDS.SESSION:
       handleSession(state, packet);
@@ -387,26 +378,47 @@ export function processPacket(state, packet) {
   return state;
 }
 
+const UDP_PORT = 20777;
+const HANDLED_PACKET_IDS = new Set([
+  PACKET_IDS.SESSION,
+  PACKET_IDS.LAP_DATA,
+  PACKET_IDS.EVENT,
+  PACKET_IDS.CAR_STATUS,
+  PACKET_IDS.CAR_TELEMETRY,
+  PACKET_IDS.CAR_DAMAGE,
+  PACKET_IDS.TYRE_SETS,
+]);
+
 export function start() {
-  if (!client) {
-    client = new F1TelemetryClient({ port: 20777 });
-    const dispatch = (data) =>
-      raceStore.mutate((state) => processPacket(state, data));
-    client.on(PACKETS.event, dispatch);
-    client.on(PACKETS.lapData, dispatch);
-    client.on(PACKETS.session, dispatch);
-    client.on(PACKETS.carStatus, dispatch);
-    client.on(PACKETS.carTelemetry, dispatch);
-    client.on(PACKETS.carDamage, dispatch);
-    client.on(PACKETS.tyreSets, dispatch);
-  }
-  client.start();
+  if (socket) return;
+  socket = dgram.createSocket("udp4");
+
+  socket.on("error", (error) => {
+    console.error("UDP socket error:", error.message);
+  });
+
+  socket.on("message", (message) => {
+    let parsed;
+    try {
+      // The parser throws RangeError on empty/truncated datagrams; without
+      // this guard one stray packet on the LAN crashes the whole backend.
+      parsed = F1TelemetryClient.parseBufferMessage(message);
+    } catch {
+      return; // not a valid F1 datagram; ignore
+    }
+    const packet = parsed?.packetData?.data;
+    if (!packet?.m_header) return;
+    if (!HANDLED_PACKET_IDS.has(packet.m_header.m_packetId)) return;
+    raceStore.mutate((state) => processPacket(state, packet));
+  });
+
+  socket.bind(UDP_PORT);
 }
 
 export function stop() {
-  if (client) {
-    client.stop();
-    client = null;
+  if (socket) {
+    socket.close();
+    socket = null;
   }
 }
 
