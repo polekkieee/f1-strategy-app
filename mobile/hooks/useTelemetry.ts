@@ -28,6 +28,7 @@ export function useTelemetry() {
 
     let stopped = false;
     let connectedOnce = false;
+    let reconnectAttempt = 0;
     let reconnectTimeout: ReturnType<typeof setTimeout>;
     const wsUrl = getWsUrl(backendHost);
 
@@ -37,14 +38,23 @@ export function useTelemetry() {
 
       ws.onopen = () => {
         connectedOnce = true;
+        reconnectAttempt = 0;
         setConnectionStatus(true);
       };
 
       ws.onmessage = (event) => {
         try {
-          const message = JSON.parse(event.data);
-          if (message.type === "telemetryUpdate") {
-            updateTelemetry(message.payload);
+          const message: unknown = JSON.parse(event.data);
+          if (
+            typeof message === "object" &&
+            message !== null &&
+            (message as { type?: unknown }).type === "telemetryUpdate" &&
+            typeof (message as { payload?: unknown }).payload === "object" &&
+            (message as { payload?: unknown }).payload !== null
+          ) {
+            updateTelemetry(
+              (message as { payload: Record<string, unknown> }).payload
+            );
           }
         } catch (error) {
           console.error("Failed to parse telemetry", error);
@@ -57,7 +67,11 @@ export function useTelemetry() {
           if (!connectedOnce) {
             notifyConnectionFailed();
           }
-          reconnectTimeout = setTimeout(connect, 3000);
+          // Exponential backoff (3s → 30s cap) so a dead backend is not
+          // hammered; reset on a successful connection.
+          const delay = Math.min(30000, 3000 * 2 ** reconnectAttempt);
+          reconnectAttempt += 1;
+          reconnectTimeout = setTimeout(connect, delay);
         }
       };
 

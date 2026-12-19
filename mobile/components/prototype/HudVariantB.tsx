@@ -1,15 +1,15 @@
 import React from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { colors } from "../../ui/theme";
-import {
-  TactilePromptButton,
-  DualTyreGrid,
-  type MockTelemetry,
-} from "./PrototypeShared";
+import { TactilePromptButton, DualTyreGrid } from "./PrototypeShared";
+import type {
+  HudVariantData,
+  TacticalPromptKey,
+} from "../../utils/hudVariantData";
 
 interface Props {
-  data: MockTelemetry;
-  onPrompt: (promptKey: string) => void;
+  data: HudVariantData;
+  onPrompt: (promptKey: TacticalPromptKey) => void;
 }
 
 export function HudVariantB({ data, onPrompt }: Props) {
@@ -22,7 +22,7 @@ export function HudVariantB({ data, onPrompt }: Props) {
           <View style={s.cardHead}>
             <Text style={s.cardTitle}>TYRE DEGRADATION</Text>
             <Text style={[s.cardSubTag, { color: colors.warn }]}>
-              MED (14L)
+              {data.compoundText}
             </Text>
           </View>
           <DualTyreGrid tyres={data.tyres} />
@@ -31,18 +31,18 @@ export function HudVariantB({ data, onPrompt }: Props) {
         {/* Card 2: Rejoin & Traffic Window */}
         <View style={[s.card, { flex: 1.2 }]}>
           <View style={s.cardHead}>
-            <Text style={s.cardTitle}>PIT REJOIN & TRAFFIC WINDOW</Text>
-            <Text style={s.cardSubTag}>{data.pitLossDuration}s LOSS</Text>
+            <Text style={s.cardTitle}>POSITION & TRAFFIC</Text>
+            <Text style={s.cardSubTag}>{data.planText}</Text>
           </View>
           <View style={s.rejoinRow}>
             <View style={s.rejoinBadge}>
-              <Text style={s.rejoinBadgeText}>P{data.rejoinPosition}</Text>
+              <Text style={s.rejoinBadgeText}>{data.positionText}</Text>
             </View>
             <View style={{ flex: 1 }}>
               <View style={s.statusPill}>
-                <Text style={s.statusPillText}>{data.rejoinStatus}</Text>
+                <Text style={s.statusPillText}>{data.compoundText}</Text>
               </View>
-              <Text style={s.subAlertText}>Clean air margin: +4.2s to ALO</Text>
+              <Text style={s.subAlertText}>{data.rainText}</Text>
             </View>
           </View>
           <View style={s.gapsRow}>
@@ -54,13 +54,13 @@ export function HudVariantB({ data, onPrompt }: Props) {
         {/* Card 3: Weather Crossover */}
         <View style={s.card}>
           <View style={s.cardHead}>
-            <Text style={s.cardTitle}>WEATHER CROSSOVER</Text>
-            <Text style={s.cardSubTag}>{data.rainPercentage}% DAMP</Text>
+            <Text style={s.cardTitle}>WEATHER & RAIN</Text>
+            <Text style={s.cardSubTag}>{data.weatherText}</Text>
           </View>
           <View style={s.weatherCenter}>
-            <Text style={s.weatherClock}>{data.crossoverTime}</Text>
+            <Text style={s.weatherClock}>{data.crossoverText}</Text>
             <View style={s.targetPill}>
-              <Text style={s.targetPillText}>{data.targetCompound}</Text>
+              <Text style={s.targetPillText}>{data.targetCompoundText}</Text>
             </View>
           </View>
         </View>
@@ -70,7 +70,7 @@ export function HudVariantB({ data, onPrompt }: Props) {
       <View style={s.bottomDeck}>
         <TactilePromptButton
           primary="🛑 BOX THIS LAP"
-          sub="Confirm Inters"
+          sub={data.planText}
           urgent
           onPress={() => onPrompt("BOX_THIS_LAP")}
           style={{ flex: 1 }}
@@ -103,7 +103,6 @@ const s = StyleSheet.create({
     flex: 1,
     gap: 8,
     paddingHorizontal: 8,
-    paddingBottom: 40,
   },
   topGrid: {
     flex: 1,

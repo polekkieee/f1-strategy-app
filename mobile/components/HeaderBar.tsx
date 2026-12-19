@@ -58,6 +58,9 @@ export function HeaderBarView({
   return (
     <View style={s.bar}>
       <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Connection status: ${label}. Open settings`}
+        hitSlop={8}
         onPress={onOpenSettings}
         style={[s.statusPill, isAlert && s.statusPillAlert]}
       >
@@ -72,11 +75,23 @@ export function HeaderBarView({
           LAP {currentLap}/{totalLaps || "–"}
         </Text>
         {isCompleted && (
-          <Pressable onPress={onOpenSummary} style={s.summaryBtn}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open post-race summary"
+            hitSlop={8}
+            onPress={onOpenSummary}
+            style={s.summaryBtn}
+          >
             <Text style={s.summaryBtnText}>POST-RACE SUMMARY</Text>
           </Pressable>
         )}
-        <Pressable onPress={onOpenSettings} style={s.settingsBtn}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open settings"
+          hitSlop={8}
+          onPress={onOpenSettings}
+          style={s.settingsBtn}
+        >
           <Text style={s.settingsBtnText}>SETTINGS</Text>
         </Pressable>
       </View>
@@ -128,13 +143,15 @@ const s = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
     paddingHorizontal: 4,
-    paddingBottom: 8,
+    paddingBottom: 4,
   },
   statusPill: {
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 8,
     paddingVertical: 4,
+    minHeight: 36,
+    justifyContent: "center",
     borderRadius: 6,
   },
   statusPillAlert: {
@@ -162,6 +179,8 @@ const s = StyleSheet.create({
   summaryBtn: {
     paddingHorizontal: 8,
     paddingVertical: 4,
+    minHeight: 36,
+    justifyContent: "center",
     borderRadius: 6,
     borderWidth: 1,
     borderColor: colors.accent,
@@ -176,6 +195,8 @@ const s = StyleSheet.create({
   settingsBtn: {
     paddingHorizontal: 8,
     paddingVertical: 4,
+    minHeight: 36,
+    justifyContent: "center",
     borderRadius: 6,
     borderWidth: 1,
     borderColor: colors.border,

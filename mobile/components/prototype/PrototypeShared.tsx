@@ -2,42 +2,11 @@ import React, { useState } from "react";
 import { View, Text, Pressable, StyleSheet } from "react-native";
 import * as Haptics from "expo-haptics";
 import { colors } from "../../ui/theme";
-
-export interface MockTelemetry {
-  rejoinPosition: number;
-  rejoinStatus: "CLEAN_AIR" | "TRAFFIC_PACK" | "TIGHT_MARGIN";
-  pitLossDuration: number;
-  gapAheadText: string;
-  gapBehindText: string;
-  crossoverTime: string;
-  targetCompound: "INTERS" | "SLICKS" | "WETS";
-  rainPercentage: number;
-  tyres: {
-    fl: { surf: number; core: number; wear: number };
-    fr: { surf: number; core: number; wear: number };
-    rl: { surf: number; core: number; wear: number };
-    rr: { surf: number; core: number; wear: number };
-  };
-}
-
-export const DEFAULT_PROTOTYPE_DATA: MockTelemetry = {
-  rejoinPosition: 7,
-  rejoinStatus: "CLEAN_AIR",
-  pitLossDuration: 21.8,
-  gapAheadText: "Ahead: +4.2s (ALO • 18L Hard)",
-  gapBehindText: "Behind: +3.1s (TSU • 12L Med)",
-  crossoverTime: "02:45",
-  targetCompound: "INTERS",
-  rainPercentage: 18,
-  tyres: {
-    fl: { surf: 102, core: 94, wear: 28 },
-    fr: { surf: 106, core: 97, wear: 31 },
-    rl: { surf: 108, core: 101, wear: 42 },
-    rr: { surf: 110, core: 103, wear: 44 },
-  },
-};
+import type { HudTyreCell, HudVariantData } from "../../utils/hudVariantData";
+import { useSettingsStore } from "../../store/useSettingsStore";
 
 export function triggerPromptHaptic() {
+  if (!useSettingsStore.getState().enableHapticAlerts) return;
   try {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
   } catch {
@@ -50,7 +19,7 @@ interface PromptBtnProps {
   sub: string;
   urgent?: boolean;
   onPress: () => void;
-  style?: object;
+  style?: import("react-native").StyleProp<import("react-native").ViewStyle>;
 }
 
 export function TactilePromptButton({
@@ -71,6 +40,8 @@ export function TactilePromptButton({
 
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${primary}. ${sub}`}
       onPress={handlePress}
       style={({ pressed }) => [
         ps.promptBtn,
@@ -87,38 +58,46 @@ export function TactilePromptButton({
   );
 }
 
-export function DualTyreGrid({ tyres }: { tyres: MockTelemetry["tyres"] }) {
-  const renderCell = (
-    label: string,
-    cell: { surf: number; core: number; wear: number }
-  ) => {
+export function DualTyreGrid({ tyres }: { tyres: HudVariantData["tyres"] }) {
+  const renderCell = (label: string, cell: HudTyreCell) => {
+    // Same thresholds as the classic TyreWidget (utils/tyre.ts)
     const wearCol =
-      cell.wear >= 60
-        ? colors.bad
-        : cell.wear >= 40
-          ? colors.warn
-          : colors.good;
+      cell.wear === null
+        ? colors.muted
+        : cell.wear >= 70
+          ? colors.bad
+          : cell.wear >= 50
+            ? colors.warn
+            : colors.good;
     const coreCol =
-      cell.core >= 105
-        ? colors.bad
-        : cell.core <= 85
-          ? colors.accent
-          : colors.good;
+      cell.core === null
+        ? colors.muted
+        : cell.core > 105
+          ? colors.bad
+          : cell.core < 80
+            ? colors.accent
+            : colors.good;
 
     return (
       <View style={ps.tyreCell} key={label}>
         <View style={ps.tyreHeader}>
           <Text style={ps.tyrePos}>{label}</Text>
-          <Text style={[ps.tyreWear, { color: wearCol }]}>{cell.wear}%</Text>
+          <Text style={[ps.tyreWear, { color: wearCol }]}>
+            {cell.wear === null ? "—" : `${cell.wear}%`}
+          </Text>
         </View>
         <View style={ps.tyreTemps}>
           <View style={ps.tempItem}>
             <Text style={ps.tempLbl}>SURF</Text>
-            <Text style={ps.tempVal}>{cell.surf}°</Text>
+            <Text style={ps.tempVal}>
+              {cell.surf === null ? "—" : `${cell.surf}°`}
+            </Text>
           </View>
           <View style={ps.tempItem}>
             <Text style={ps.tempLbl}>CORE</Text>
-            <Text style={[ps.tempVal, { color: coreCol }]}>{cell.core}°</Text>
+            <Text style={[ps.tempVal, { color: coreCol }]}>
+              {cell.core === null ? "—" : `${cell.core}°`}
+            </Text>
           </View>
         </View>
       </View>

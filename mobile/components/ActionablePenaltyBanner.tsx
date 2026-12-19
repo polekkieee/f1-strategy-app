@@ -12,7 +12,7 @@ export function ActionablePenaltyBannerView({
   if (actionable.length === 0) return null;
 
   return (
-    <View style={s.container}>
+    <View style={s.container} accessibilityLiveRegion="assertive">
       {actionable.map((penalty, idx) => {
         const isStopAndGo = penalty.toLowerCase().includes("stop");
         const title = isStopAndGo

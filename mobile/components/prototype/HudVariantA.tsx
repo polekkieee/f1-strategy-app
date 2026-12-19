@@ -1,15 +1,15 @@
 import React from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { colors } from "../../ui/theme";
-import {
-  TactilePromptButton,
-  DualTyreGrid,
-  type MockTelemetry,
-} from "./PrototypeShared";
+import { TactilePromptButton, DualTyreGrid } from "./PrototypeShared";
+import type {
+  HudVariantData,
+  TacticalPromptKey,
+} from "../../utils/hudVariantData";
 
 interface Props {
-  data: MockTelemetry;
-  onPrompt: (promptKey: string) => void;
+  data: HudVariantData;
+  onPrompt: (promptKey: TacticalPromptKey) => void;
 }
 
 export function HudVariantA({ data, onPrompt }: Props) {
@@ -26,13 +26,13 @@ export function HudVariantA({ data, onPrompt }: Props) {
         />
         <TactilePromptButton
           primary="🌧️ CROSSOVER?"
-          sub={`Rain: ${data.crossoverTime}`}
+          sub={data.rainText}
           onPress={() => onPrompt("CROSSOVER")}
           style={{ flex: 1 }}
         />
         <TactilePromptButton
           primary="⏱️ REJOIN SLOT"
-          sub={`Exit P${data.rejoinPosition} [Clean]`}
+          sub={`Now ${data.positionText} · ${data.planText}`}
           onPress={() => onPrompt("REJOIN")}
           style={{ flex: 1 }}
         />
@@ -43,18 +43,16 @@ export function HudVariantA({ data, onPrompt }: Props) {
         {/* Rejoin Card */}
         <View style={s.card}>
           <View style={s.cardHead}>
-            <Text style={s.cardTitle}>PIT EXIT REJOIN & TRAFFIC WINDOW</Text>
-            <Text style={s.cardSubTag}>
-              {data.pitLossDuration}s PIT LOSS [PADDOCK]
-            </Text>
+            <Text style={s.cardTitle}>POSITION & TRAFFIC</Text>
+            <Text style={s.cardSubTag}>{data.planText}</Text>
           </View>
           <View style={s.rejoinRow}>
             <View style={s.rejoinBadge}>
-              <Text style={s.rejoinBadgeText}>P{data.rejoinPosition}</Text>
+              <Text style={s.rejoinBadgeText}>{data.positionText}</Text>
             </View>
             <View style={{ flex: 1 }}>
               <View style={s.statusPill}>
-                <Text style={s.statusPillText}>{data.rejoinStatus}</Text>
+                <Text style={s.statusPillText}>{data.compoundText}</Text>
               </View>
               <View style={s.gapsRow}>
                 <Text style={s.gapText}>{data.gapAheadText}</Text>
@@ -67,19 +65,17 @@ export function HudVariantA({ data, onPrompt }: Props) {
         {/* Weather Crossover Card */}
         <View style={s.card}>
           <View style={s.cardHead}>
-            <Text style={s.cardTitle}>WEATHER CROSSOVER COUNTDOWN</Text>
-            <Text style={s.cardSubTag}>
-              {data.rainPercentage}% DAMP • RISING
-            </Text>
+            <Text style={s.cardTitle}>WEATHER & RAIN FORECAST</Text>
+            <Text style={s.cardSubTag}>{data.weatherText}</Text>
           </View>
           <View style={s.weatherRow}>
             <View>
-              <Text style={s.weatherClock}>{data.crossoverTime}</Text>
-              <Text style={s.weatherClockSub}>MINUTES TO CROSSOVER</Text>
+              <Text style={s.weatherClock}>{data.crossoverText}</Text>
+              <Text style={s.weatherClockSub}>UNTIL RAIN IN FORECAST</Text>
             </View>
             <View style={s.targetPill}>
               <Text style={s.targetPillText}>
-                TARGET: {data.targetCompound}
+                TARGET: {data.targetCompoundText}
               </Text>
             </View>
           </View>
@@ -92,14 +88,14 @@ export function HudVariantA({ data, onPrompt }: Props) {
           <View style={s.cardHead}>
             <Text style={s.cardTitle}>DUAL TYRE MATRIX</Text>
             <Text style={[s.cardSubTag, { color: colors.warn }]}>
-              MED • 14L
+              {data.compoundText}
             </Text>
           </View>
           <DualTyreGrid tyres={data.tyres} />
         </View>
         <TactilePromptButton
           primary="🛞 THERMALS & CLIFF"
-          sub="Rear Wear 44%"
+          sub={data.rearWearText}
           onPress={() => onPrompt("TYRE_STATUS")}
           style={{ height: 46 }}
         />
@@ -114,7 +110,6 @@ const s = StyleSheet.create({
     flexDirection: "row",
     gap: 8,
     paddingHorizontal: 8,
-    paddingBottom: 40,
   },
   wingLeft: {
     width: 175,

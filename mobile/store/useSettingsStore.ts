@@ -12,7 +12,7 @@ export const HUD_LAYOUT_STORAGE_KEY = "f1_settings_hud_layout";
 export type HudLayoutType =
   "thumb_wings" | "command_deck" | "hybrid_tiles" | "classic";
 
-export const DEFAULT_HUD_LAYOUT: HudLayoutType = "thumb_wings";
+export const DEFAULT_HUD_LAYOUT: HudLayoutType = "classic";
 
 export const HUD_LAYOUT_OPTIONS: {
   id: HudLayoutType;

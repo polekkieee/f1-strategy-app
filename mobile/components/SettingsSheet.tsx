@@ -49,7 +49,7 @@ export function SettingsSheetView({
   testState,
   showActualTyreCompound,
   enableHapticAlerts,
-  hudLayout = "thumb_wings",
+  hudLayout = "classic",
   onDraftHostChange,
   onTestConnection,
   onSave,

@@ -11,7 +11,7 @@ export function PittingBannerView({
   if (!active) return null;
 
   return (
-    <View style={s.banner}>
+    <View style={s.banner} accessibilityLiveRegion="polite">
       <View style={s.indicatorDot} />
       <Text style={s.text}>PIT LANE · SPEED LIMITER ACTIVE</Text>
     </View>

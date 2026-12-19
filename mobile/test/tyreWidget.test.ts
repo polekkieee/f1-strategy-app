@@ -9,6 +9,14 @@ function collectNodes(element: any, acc: any[] = []): any[] {
     acc.push({ text: String(element) });
     return acc;
   }
+  // Expand the pure DualTempCorner component into its element tree.
+  // (Not Card: it subscribes to the race store and needs a React renderer.)
+  if (
+    typeof element.type === "function" &&
+    element.type.name === "DualTempCorner"
+  ) {
+    return collectNodes(element.type(element.props), acc);
+  }
   if (element.props) {
     if (element.props.style) {
       acc.push({

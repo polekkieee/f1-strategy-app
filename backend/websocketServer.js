@@ -4,18 +4,25 @@ import { WebSocketServer, WebSocket } from "ws";
 let wss;
 
 function initializeWebSocket(server, { getSnapshot } = {}) {
-  wss = new WebSocketServer({ 
+  wss = new WebSocketServer({
     server,
     // Add ping/pong for connection health checks
     clientTracking: true,
+    // Clients never need to send us anything large; cap frames to avoid
+    // a stray/malicious client exhausting memory on the LAN.
+    maxPayload: 64 * 1024,
   });
 
   wss.on("connection", (ws, req) => {
     ws.isAlive = true;
-    ws.on("pong", () => { ws.isAlive = true; });
+    ws.on("pong", () => {
+      ws.isAlive = true;
+    });
 
     if (getSnapshot) {
-      ws.send(JSON.stringify({ type: "telemetryUpdate", payload: getSnapshot() }));
+      ws.send(
+        JSON.stringify({ type: "telemetryUpdate", payload: getSnapshot() })
+      );
     }
 
     const clientIp = req.socket.remoteAddress;
@@ -23,10 +30,12 @@ function initializeWebSocket(server, { getSnapshot } = {}) {
 
     // Send initial connection confirmation
     try {
-      ws.send(JSON.stringify({
-        type: "connectionStatus",
-        payload: { status: "connected", timestamp: new Date().toISOString() }
-      }));
+      ws.send(
+        JSON.stringify({
+          type: "connectionStatus",
+          payload: { status: "connected", timestamp: new Date().toISOString() },
+        })
+      );
     } catch (error) {
       console.error("Error sending connection confirmation:", error);
     }
@@ -35,11 +44,10 @@ function initializeWebSocket(server, { getSnapshot } = {}) {
     ws.on("message", (message) => {
       try {
         console.log("📨 Received:", message.toString());
-        
+
         // Parse message if needed
         // const parsedMessage = JSON.parse(message);
         // Process message...
-        
       } catch (error) {
         console.error("Error processing message:", error);
       }
@@ -52,7 +60,9 @@ function initializeWebSocket(server, { getSnapshot } = {}) {
 
     // Handle disconnection
     ws.on("close", (code, reason) => {
-      console.log(`❌ WebSocket disconnected: ${code} - ${reason || "No reason provided"}`);
+      console.log(
+        `❌ WebSocket disconnected: ${code} - ${reason || "No reason provided"}`
+      );
     });
   });
 
@@ -68,7 +78,7 @@ function initializeWebSocket(server, { getSnapshot } = {}) {
         console.log("💀 Terminating inactive connection");
         return ws.terminate();
       }
-      
+
       ws.isAlive = false;
       ws.ping(() => {});
     });
@@ -89,10 +99,11 @@ function broadcast(data) {
     console.log("⚠️ WebSocket server not initialized");
     return;
   }
-  
+
   if (!wss.clients || wss.clients.size === 0) {
     // Only log this occasionally to avoid spamming the console when no clients are connected
-    if (Math.random() < 0.01) { // Log only ~1% of the time
+    if (Math.random() < 0.01) {
+      // Log only ~1% of the time
       console.log("⚠️ No WebSocket clients connected to broadcast to");
     }
     return;
@@ -105,9 +116,9 @@ function broadcast(data) {
     console.error(`❗ Error stringifying broadcast data: ${error.message}`);
     return;
   }
-  
+
   let sentCount = 0;
-  
+
   wss.clients.forEach((client) => {
     if (client.readyState === WebSocket.OPEN) {
       try {
@@ -123,26 +134,24 @@ function broadcast(data) {
 // Utility function to send to a specific client
 function sendToClient(clientId, data) {
   if (!wss) return false;
-  
+
   const message = JSON.stringify(data);
   let sent = false;
-  
+
   wss.clients.forEach((client) => {
     if (client.id === clientId && client.readyState === WebSocket.OPEN) {
       try {
         client.send(message);
         sent = true;
       } catch (error) {
-        console.error(`❗ Error sending to client ${clientId}: ${error.message}`);
+        console.error(
+          `❗ Error sending to client ${clientId}: ${error.message}`
+        );
       }
     }
   });
-  
+
   return sent;
 }
 
-export { 
-  initializeWebSocket, 
-  broadcast,
-  sendToClient
-};
+export { initializeWebSocket, broadcast, sendToClient };

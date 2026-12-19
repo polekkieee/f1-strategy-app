@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { View, Text, StyleSheet, useWindowDimensions } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { useKeepAwake } from "expo-keep-awake";
@@ -21,50 +21,55 @@ import { SafetyCarAlert } from "./components/SafetyCarAlert";
 import { HudVariantA } from "./components/prototype/HudVariantA";
 import { HudVariantB } from "./components/prototype/HudVariantB";
 import { HudVariantC } from "./components/prototype/HudVariantC";
-import { DEFAULT_PROTOTYPE_DATA } from "./components/prototype/PrototypeShared";
+import { useShallow } from "zustand/react/shallow";
+import { useRaceStore } from "./store/useRaceStore";
+import { useStrategyStore } from "./store/useStrategyStore";
+import { useNow } from "./hooks/useNow";
+import {
+  buildHudVariantData,
+  buildPromptMessage,
+  type TacticalPromptKey,
+} from "./utils/hudVariantData";
 import { useSettingsStore, type HudLayoutType } from "./store/useSettingsStore";
 
 export interface HudCanvasProps {
   layout?: HudLayoutType;
-  onPrompt?: (key: string) => void;
+  onPrompt?: (key: TacticalPromptKey) => void;
 }
 
-export function HudCanvas({
+export interface HudCanvasViewProps extends HudCanvasProps {
+  isTablet: boolean;
+  stale: boolean;
+  variantData: ReturnType<typeof buildHudVariantData>;
+}
+
+/** Pure presentational canvas (CODING_STANDARDS §6); stores live in HudCanvas. */
+export function HudCanvasView({
   layout = "classic",
   onPrompt,
-}: HudCanvasProps = {}) {
-  const windowDims = useWindowDimensions();
-  const width = windowDims?.width ?? 844;
-  const isTablet = width >= 768;
-
+  isTablet,
+  stale,
+  variantData,
+}: HudCanvasViewProps) {
   return (
     <View style={[s.root, isTablet && s.rootTablet]}>
       <HeaderBar />
 
       {/* Dynamic Layout according to Settings */}
       {layout === "thumb_wings" ? (
-        <View style={s.variantContainer}>
-          <HudVariantA
-            data={DEFAULT_PROTOTYPE_DATA}
-            onPrompt={onPrompt ?? (() => {})}
-          />
+        <View style={[s.variantContainer, stale && s.staleDim]}>
+          <HudVariantA data={variantData} onPrompt={onPrompt ?? (() => {})} />
         </View>
       ) : layout === "command_deck" ? (
-        <View style={s.variantContainer}>
-          <HudVariantB
-            data={DEFAULT_PROTOTYPE_DATA}
-            onPrompt={onPrompt ?? (() => {})}
-          />
+        <View style={[s.variantContainer, stale && s.staleDim]}>
+          <HudVariantB data={variantData} onPrompt={onPrompt ?? (() => {})} />
         </View>
       ) : layout === "hybrid_tiles" ? (
-        <View style={s.variantContainer}>
-          <HudVariantC
-            data={DEFAULT_PROTOTYPE_DATA}
-            onPrompt={onPrompt ?? (() => {})}
-          />
+        <View style={[s.variantContainer, stale && s.staleDim]}>
+          <HudVariantC data={variantData} onPrompt={onPrompt ?? (() => {})} />
         </View>
       ) : (
-        <View style={[s.cols, isTablet && s.colsTablet]}>
+        <View style={[s.cols, isTablet && s.colsTablet, stale && s.staleDim]}>
           {/* Column 1 (Left): Pace & Gaps */}
           <View style={s.col}>
             <PaceWidget />
@@ -90,6 +95,60 @@ export function HudCanvas({
   );
 }
 
+export function HudCanvas({
+  layout = "classic",
+  onPrompt,
+}: HudCanvasProps = {}) {
+  const windowDims = useWindowDimensions();
+  const width = windowDims?.width ?? 844;
+  const isTablet = width >= 768;
+  const race = useRaceStore(
+    useShallow((s) => ({
+      isConnected: s.isConnected,
+      lastUpdateMs: s.lastUpdateMs,
+      playerPosition: s.playerPosition,
+      currentLap: s.currentLap,
+      gapAhead: s.gapAhead,
+      gapBehind: s.gapBehind,
+      carAheadVisualTyreCompound: s.carAheadVisualTyreCompound,
+      carAheadTireAgeLaps: s.carAheadTireAgeLaps,
+      carBehindVisualTyreCompound: s.carBehindVisualTyreCompound,
+      carBehindTireAgeLaps: s.carBehindTireAgeLaps,
+      visualTyreCompound: s.visualTyreCompound,
+      tireAgeLaps: s.tireAgeLaps,
+      weather: s.weather,
+      weatherForecast: s.weatherForecast,
+      tireWearLF: s.tireWearLF,
+      tireWearRF: s.tireWearRF,
+      tireWearLR: s.tireWearLR,
+      tireWearRR: s.tireWearRR,
+      tyreSurfaceTempLF: s.tyreSurfaceTempLF,
+      tyreSurfaceTempRF: s.tyreSurfaceTempRF,
+      tyreSurfaceTempLR: s.tyreSurfaceTempLR,
+      tyreSurfaceTempRR: s.tyreSurfaceTempRR,
+      tyreInnerTempLF: s.tyreInnerTempLF,
+      tyreInnerTempRF: s.tyreInnerTempRF,
+      tyreInnerTempLR: s.tyreInnerTempLR,
+      tyreInnerTempRR: s.tyreInnerTempRR,
+    }))
+  );
+  const plan = useStrategyStore((s) => s.plan);
+  const now = useNow();
+  const hasData = race.lastUpdateMs > 0;
+  const stale = !race.isConnected || !hasData || now - race.lastUpdateMs > 3000;
+  const variantData = buildHudVariantData(race, plan, hasData);
+
+  return (
+    <HudCanvasView
+      layout={layout}
+      onPrompt={onPrompt}
+      isTablet={isTablet}
+      stale={stale}
+      variantData={variantData}
+    />
+  );
+}
+
 export default function App() {
   useTelemetry();
   useTacticalHaptics();
@@ -98,24 +157,23 @@ export default function App() {
   const hudLayout = useSettingsStore((s) => s.hudLayout);
   const [radioBanner, setRadioBanner] = useState<string | null>(null);
 
-  const handlePrompt = (promptKey: string) => {
-    let msg = "";
-    if (promptKey === "BOX_THIS_LAP") {
-      msg =
-        '📻 "Box, box. Pit confirm received. Inters ready, exit P7 in clean air."';
-    } else if (promptKey === "CROSSOVER") {
-      msg =
-        '📻 "Rain update: 18% track dampness. Intermediate crossover in 2m45s."';
-    } else if (promptKey === "REJOIN") {
-      msg =
-        '📻 "Rejoin status: Pit now exits P7. Clean air window 4.2s ahead of Alonso."';
-    } else if (promptKey === "TYRE_STATUS") {
-      msg =
-        '📻 "Tyres: Rear carcass running 103°C. Thermal degradation is within limits."';
-    }
-    setRadioBanner(msg);
-    setTimeout(() => setRadioBanner(null), 4000);
+  const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handlePrompt = (promptKey: TacticalPromptKey) => {
+    const race = useRaceStore.getState();
+    const plan = useStrategyStore.getState().plan;
+    setRadioBanner(
+      buildPromptMessage(promptKey, race, plan, race.lastUpdateMs > 0)
+    );
+    if (bannerTimer.current) clearTimeout(bannerTimer.current);
+    bannerTimer.current = setTimeout(() => setRadioBanner(null), 4000);
   };
+
+  useEffect(
+    () => () => {
+      if (bannerTimer.current) clearTimeout(bannerTimer.current);
+    },
+    []
+  );
 
   useEffect(() => {
     void ScreenOrientation.lockAsync(
@@ -126,7 +184,7 @@ export default function App() {
   return (
     <View style={s.screenContainer}>
       {radioBanner && (
-        <View style={s.radioBanner}>
+        <View style={s.radioBanner} accessibilityLiveRegion="polite">
           <Text style={s.radioBannerText}>{radioBanner}</Text>
         </View>
       )}
@@ -148,6 +206,7 @@ const s = StyleSheet.create({
     backgroundColor: colors.bg,
     paddingHorizontal: 12,
     paddingTop: 10,
+    paddingBottom: 10,
     position: "relative",
   },
   rootTablet: {
@@ -188,5 +247,8 @@ const s = StyleSheet.create({
   },
   col: {
     flex: 1,
+  },
+  staleDim: {
+    opacity: 0.55,
   },
 });

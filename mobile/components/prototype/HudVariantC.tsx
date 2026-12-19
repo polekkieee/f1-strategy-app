@@ -1,15 +1,20 @@
 import React from "react";
 import { View, Text, Pressable, StyleSheet } from "react-native";
 import { colors } from "../../ui/theme";
-import { triggerPromptHaptic, type MockTelemetry } from "./PrototypeShared";
+import { triggerPromptHaptic } from "./PrototypeShared";
+import type {
+  HudTyreCell,
+  HudVariantData,
+  TacticalPromptKey,
+} from "../../utils/hudVariantData";
 
 interface Props {
-  data: MockTelemetry;
-  onPrompt: (promptKey: string) => void;
+  data: HudVariantData;
+  onPrompt: (promptKey: TacticalPromptKey) => void;
 }
 
 export function HudVariantC({ data, onPrompt }: Props) {
-  const handleTilePress = (key: string) => {
+  const handleTilePress = (key: TacticalPromptKey) => {
     triggerPromptHaptic();
     onPrompt(key);
   };
@@ -21,24 +26,24 @@ export function HudVariantC({ data, onPrompt }: Props) {
         {/* Dynamic Focus Card */}
         <View style={s.heroCard}>
           <View style={s.cardHead}>
-            <Text style={s.heroTag}>PRIORITY: PIT STOP TRAFFIC RADAR</Text>
-            <Text style={s.cardSubTag}>{data.pitLossDuration}s PIT LOSS</Text>
+            <Text style={s.heroTag}>PRIORITY: POSITION & TRAFFIC</Text>
+            <Text style={s.cardSubTag}>{data.planText}</Text>
           </View>
           <View style={s.heroContent}>
             <View>
-              <Text style={s.heroLabel}>PROJECTED EXIT SLOT</Text>
+              <Text style={s.heroLabel}>CURRENT POSITION</Text>
               <View style={s.badgeRow}>
                 <View style={s.heroBadge}>
-                  <Text style={s.heroBadgeText}>P{data.rejoinPosition}</Text>
+                  <Text style={s.heroBadgeText}>{data.positionText}</Text>
                 </View>
                 <View style={s.heroStatusPill}>
-                  <Text style={s.heroStatusText}>{data.rejoinStatus}</Text>
+                  <Text style={s.heroStatusText}>{data.compoundText}</Text>
                 </View>
               </View>
             </View>
             <View style={{ alignItems: "flex-end" }}>
-              <Text style={s.heroLabel}>CROSSOVER ARRIVAL</Text>
-              <Text style={s.heroClock}>{data.crossoverTime}</Text>
+              <Text style={s.heroLabel}>RAIN IN FORECAST</Text>
+              <Text style={s.heroClock}>{data.crossoverText}</Text>
             </View>
           </View>
           <View style={s.heroGaps}>
@@ -65,6 +70,8 @@ export function HudVariantC({ data, onPrompt }: Props) {
       {/* Right Pillar: Hybrid Action Tiles (35% width) */}
       <View style={s.pillar}>
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Tactical pit call"
           style={[s.hybridTile, s.hybridTileUrgent]}
           onPress={() => handleTilePress("BOX_THIS_LAP")}
         >
@@ -75,12 +82,16 @@ export function HudVariantC({ data, onPrompt }: Props) {
             <Text style={s.tapSub}>TAP TO BOX</Text>
           </View>
           <View style={s.tileRow}>
-            <Text style={s.tileValPrimary}>BOX THIS LAP</Text>
-            <Text style={[s.tileBadge, { color: "#fecaca" }]}>READY</Text>
+            <Text style={s.tileValPrimary}>{data.planText}</Text>
+            <Text style={[s.tileBadge, { color: "#fecaca" }]}>
+              {data.targetCompoundText}
+            </Text>
           </View>
         </Pressable>
 
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Weather radar"
           style={s.hybridTile}
           onPress={() => handleTilePress("CROSSOVER")}
         >
@@ -89,28 +100,34 @@ export function HudVariantC({ data, onPrompt }: Props) {
             <Text style={s.tapSub}>TAP AUDIO</Text>
           </View>
           <View style={s.tileRow}>
-            <Text style={s.tileValPrimary}>Rain: {data.crossoverTime}</Text>
+            <Text style={s.tileValPrimary}>{data.rainText}</Text>
             <Text style={[s.tileBadge, { color: colors.good }]}>
-              {data.targetCompound}
+              {data.weatherText}
             </Text>
           </View>
         </Pressable>
 
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Position and gaps"
           style={s.hybridTile}
           onPress={() => handleTilePress("REJOIN")}
         >
           <View style={s.tileHead}>
-            <Text style={s.tileTitle}>⏱️ REJOIN GAP</Text>
+            <Text style={s.tileTitle}>⏱️ POSITION & GAPS</Text>
             <Text style={s.tapSub}>TAP TRAFFIC</Text>
           </View>
           <View style={s.tileRow}>
-            <Text style={s.tileValPrimary}>Exit P{data.rejoinPosition}</Text>
-            <Text style={[s.tileBadge, { color: colors.good }]}>CLEAN AIR</Text>
+            <Text style={s.tileValPrimary}>Now {data.positionText}</Text>
+            <Text style={[s.tileBadge, { color: colors.good }]}>
+              {data.compoundText}
+            </Text>
           </View>
         </Pressable>
 
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Carcass status"
           style={s.hybridTile}
           onPress={() => handleTilePress("TYRE_STATUS")}
         >
@@ -119,8 +136,14 @@ export function HudVariantC({ data, onPrompt }: Props) {
             <Text style={s.tapSub}>TAP ADVICE</Text>
           </View>
           <View style={s.tileRow}>
-            <Text style={s.tileValPrimary}>Core {data.tyres.rr.core}°C</Text>
-            <Text style={[s.tileBadge, { color: colors.warn }]}>STABLE</Text>
+            <Text style={s.tileValPrimary}>
+              {data.tyres.rr.core === null
+                ? "Core —"
+                : `Core ${data.tyres.rr.core}°C`}
+            </Text>
+            <Text style={[s.tileBadge, { color: colors.warn }]}>
+              {data.rearWearText.toUpperCase()}
+            </Text>
           </View>
         </Pressable>
       </View>
@@ -128,23 +151,37 @@ export function HudVariantC({ data, onPrompt }: Props) {
   );
 }
 
-function renderMiniTyre(
-  label: string,
-  t: { surf: number; core: number; wear: number }
-) {
+function renderMiniTyre(label: string, t: HudTyreCell) {
   const wearCol =
-    t.wear >= 60 ? colors.bad : t.wear >= 40 ? colors.warn : colors.good;
+    t.wear === null
+      ? colors.muted
+      : t.wear >= 70
+        ? colors.bad
+        : t.wear >= 50
+          ? colors.warn
+          : colors.good;
   const coreCol =
-    t.core >= 105 ? colors.bad : t.core <= 85 ? colors.accent : colors.good;
+    t.core === null
+      ? colors.muted
+      : t.core > 105
+        ? colors.bad
+        : t.core < 80
+          ? colors.accent
+          : colors.good;
 
   return (
     <View style={s.miniCell} key={label}>
       <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
         <Text style={s.miniLabel}>{label}</Text>
-        <Text style={[s.miniWear, { color: wearCol }]}>{t.wear}%</Text>
+        <Text style={[s.miniWear, { color: wearCol }]}>
+          {t.wear === null ? "—" : `${t.wear}%`}
+        </Text>
       </View>
       <Text style={s.miniTempText}>
-        {t.surf}° <Text style={{ color: coreCol }}>({t.core}°)</Text>
+        {t.surf === null ? "—" : `${t.surf}°`}{" "}
+        <Text style={{ color: coreCol }}>
+          ({t.core === null ? "—" : `${t.core}°`})
+        </Text>
       </Text>
     </View>
   );
@@ -156,7 +193,6 @@ const s = StyleSheet.create({
     flexDirection: "row",
     gap: 8,
     paddingHorizontal: 8,
-    paddingBottom: 40,
   },
   heroMain: {
     flex: 1,

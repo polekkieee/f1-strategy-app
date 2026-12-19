@@ -141,15 +141,31 @@ function handleLapData(state, lapData) {
   state.numPitStopsTaken = me.m_numPitStops;
   state.totalPenaltySeconds = me.m_penalties; // accumulated seconds
 
-  if (state.currentLap < me.m_currentLapNum) {
-    state.lastLapTime = me.m_lastLapTimeInMS / 1000;
-    state.lapTimeHistory.push(state.lastLapTime);
+  if (me.m_currentLapNum < state.currentLap) {
+    // Flashback / session restart rewound the lap counter: drop history
+    // from laps that no longer happened so pace/AI inputs stay truthful.
+    const rewoundLaps = state.currentLap - me.m_currentLapNum;
+    state.lapTimeHistory = state.lapTimeHistory.slice(
+      0,
+      Math.max(0, state.lapTimeHistory.length - rewoundLaps)
+    );
     state.currentLap = me.m_currentLapNum;
-    if (
-      state.bestLapTime === 0 ||
-      (state.lastLapTime > 0 && state.lastLapTime < state.bestLapTime)
-    ) {
-      state.bestLapTime = state.lastLapTime;
+    state.bestLapTime =
+      state.lapTimeHistory.length > 0 ? Math.min(...state.lapTimeHistory) : 0;
+    state.lastLapTime =
+      state.lapTimeHistory[state.lapTimeHistory.length - 1] ?? 0;
+  } else if (state.currentLap < me.m_currentLapNum) {
+    const completedLapTime = me.m_lastLapTimeInMS / 1000;
+    state.currentLap = me.m_currentLapNum;
+    // m_lastLapTimeInMS is 0 on the out-lap / before timing starts; a 0 in
+    // the history would poison pace stats and the AI prompt.
+    if (completedLapTime > 0) {
+      state.lastLapTime = completedLapTime;
+      state.lapTimeHistory.push(completedLapTime);
+      if (state.lapTimeHistory.length > 100) state.lapTimeHistory.shift();
+      if (state.bestLapTime === 0 || completedLapTime < state.bestLapTime) {
+        state.bestLapTime = completedLapTime;
+      }
     }
   }
 

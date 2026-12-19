@@ -18,7 +18,7 @@ export function SafetyCarAlertView({
     : "PACK FORMING · NO OVERTAKING";
 
   return (
-    <View style={s.banner}>
+    <View style={s.banner} accessibilityLiveRegion="assertive">
       <View style={s.pill}>
         <Text style={s.pillText}>{scType}</Text>
       </View>

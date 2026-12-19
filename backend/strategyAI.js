@@ -6,14 +6,18 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+const openai = new OpenAI({
+  apiKey: process.env.OPENAI_API_KEY,
+  timeout: 20_000, // match the mobile client's 20s abort
+  maxRetries: 1,
+});
 const ERS_MAX_JOULES = 4_000_000;
 
 const SuggestRaceStrategyOutput = z.object({
-    lapToBox: z.number().int(),                                  // 0 = no further stop needed
-    newTires: z.enum(["Soft", "Medium", "Hard", "Inter", "Wet"]),
-    explanation: z.string(),
-    confidence: z.enum(["low", "medium", "high"]),
+  lapToBox: z.number().int(), // 0 = no further stop needed
+  newTires: z.enum(["Soft", "Medium", "Hard", "Inter", "Wet"]),
+  explanation: z.string(),
+  confidence: z.enum(["low", "medium", "high"]),
 });
 
 const SYSTEM_PROMPT = `You are a world-class Formula 1 race strategist advising a driver in a racing game.
@@ -27,34 +31,46 @@ Rules:
 const fmt = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "n/a");
 
 const formatForecast = (samples = []) =>
-    samples.length
-        ? samples.slice(0, 6)
-            .map((s) => `+${s.TimeOffsetMinutes}min ${s.Weather} (${s.RainPercentage}% rain)`)
-            .join("; ")
-        : "none available";
+  samples.length
+    ? samples
+        .slice(0, 6)
+        .map(
+          (s) =>
+            `+${s.TimeOffsetMinutes}min ${s.Weather} (${s.RainPercentage}% rain)`
+        )
+        .join("; ")
+    : "none available";
 
 const formatCompound = (visual, actual) =>
-    visual && actual && visual !== actual
-        ? `${visual} (${actual})`
-        : visual || actual || "?";
+  visual && actual && visual !== actual
+    ? `${visual} (${actual})`
+    : visual || actual || "?";
 
 // NOTE: only wear and usableLife are used. I haven't verified what `laps` (m_lifeSpan) means yet.
 const formatTyreSets = (sets = []) =>
-    sets.length
-        ? sets.map((t) => `${formatCompound(t.visualCompound, t.actualCompound)} (${t.wear}% worn, usable life ${t.usableLife} laps)`).join("; ")
-        : "unknown";
+  sets.length
+    ? sets
+        .map(
+          (t) =>
+            `${formatCompound(t.visualCompound, t.actualCompound)} (${t.wear}% worn, usable life ${t.usableLife} laps)`
+        )
+        .join("; ")
+    : "unknown";
 
 const formatRival = (gap, visualCompound, actualCompound, age, lastLap) =>
-    gap > 0
-        ? `${fmt(gap)}s away, ${formatCompound(visualCompound, actualCompound)} tyres ${age} laps old, last lap ${fmt(lastLap, 3)}s`
-        : "none";
+  gap > 0
+    ? `${fmt(gap)}s away, ${formatCompound(visualCompound, actualCompound)} tyres ${age} laps old, last lap ${fmt(lastLap, 3)}s`
+    : "none";
 
 function buildPrompt(s) {
-    const lapsRemaining = s.totalLaps > 0 ? s.totalLaps - s.currentLap : null;
-    const recent = (s.lapTimeHistory ?? []).filter((t) => t > 0).slice(-8).map((t) => fmt(t, 3));
-    const margin = s.fuelRemainingLaps;
+  const lapsRemaining = s.totalLaps > 0 ? s.totalLaps - s.currentLap : null;
+  const recent = (s.lapTimeHistory ?? [])
+    .filter((t) => t > 0)
+    .slice(-8)
+    .map((t) => fmt(t, 3));
+  const margin = s.fuelRemainingLaps;
 
-    return `
+  return `
 Session: ${s.sessionType} at ${s.trackName}
 Lap ${s.currentLap} of ${s.totalLaps || "?"}${lapsRemaining !== null ? ` (${lapsRemaining} remaining)` : ""}
 Position: P${s.playerPosition}
@@ -82,21 +98,21 @@ Penalties: ${s.totalPenaltySeconds}s added; ${s.playerPenalties?.length ? s.play
 }
 
 function sanitize(plan, s) {
-    if (!plan) throw new Error("AI returned no plan");
-    if (plan.lapToBox === 0) return plan;
-    const min = s.currentLap;
-    const max = s.totalLaps > 0 ? s.totalLaps : plan.lapToBox;
-    return { ...plan, lapToBox: Math.min(Math.max(plan.lapToBox, min), max) };
+  if (!plan) throw new Error("AI returned no plan");
+  if (plan.lapToBox === 0) return plan;
+  const min = s.currentLap;
+  const max = s.totalLaps > 0 ? s.totalLaps : plan.lapToBox;
+  return { ...plan, lapToBox: Math.min(Math.max(plan.lapToBox, min), max) };
 }
 
 export async function suggestAiRaceStrategy(state) {
-    const response = await openai.responses.parse({
-        model: "gpt-4o-mini",
-        input: [
-            { role: "system", content: SYSTEM_PROMPT },
-            { role: "user", content: buildPrompt(state) },
-        ],
-        text: { format: zodTextFormat(SuggestRaceStrategyOutput, "strategy") },
-    });
-    return sanitize(response.output_parsed, state);
+  const response = await openai.responses.parse({
+    model: "gpt-4o-mini",
+    input: [
+      { role: "system", content: SYSTEM_PROMPT },
+      { role: "user", content: buildPrompt(state) },
+    ],
+    text: { format: zodTextFormat(SuggestRaceStrategyOutput, "strategy") },
+  });
+  return sanitize(response.output_parsed, state);
 }

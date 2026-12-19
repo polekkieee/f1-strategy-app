@@ -65,9 +65,14 @@ function countTabularNums(nodes: any[]): number {
 describe("HUD Canvas Architecture & Visual Polish (Issue #17)", () => {
   describe("Three-Column Layout Structure", () => {
     it("HudCanvas organizes widgets into the 3-column architecture", async () => {
-      const { HudCanvas } = await import("../App");
+      const { HudCanvasView } = await import("../App");
+      const { buildHudVariantData } = await import("../utils/hudVariantData");
 
-      const canvas = HudCanvas();
+      const canvas = HudCanvasView({
+        isTablet: false,
+        stale: false,
+        variantData: buildHudVariantData({} as any, null, false),
+      });
       assert.ok(canvas !== null);
 
       // Locate the columns container
@@ -103,12 +108,15 @@ describe("HUD Canvas Architecture & Visual Polish (Issue #17)", () => {
     });
 
     it("applies responsive padding and gap for tablet vs phone rig mounts", async () => {
-      const { HudCanvas } = await import("../App");
-      // @ts-expect-error test mock export
-      const { __setMockDimensions } = await import("react-native");
+      const { HudCanvasView } = await import("../App");
+      const { buildHudVariantData } = await import("../utils/hudVariantData");
+      const variantData = buildHudVariantData({} as any, null, false);
 
-      __setMockDimensions({ width: 667, height: 375 });
-      const phoneCanvas = HudCanvas();
+      const phoneCanvas = HudCanvasView({
+        isTablet: false,
+        stale: false,
+        variantData,
+      });
       const phoneNodes = collectNodes(phoneCanvas);
       assert.ok(
         hasStyleProperty(phoneNodes, "paddingHorizontal", 12),
@@ -119,8 +127,11 @@ describe("HUD Canvas Architecture & Visual Polish (Issue #17)", () => {
         "Phone layout should have 8px gap"
       );
 
-      __setMockDimensions({ width: 1024, height: 768 });
-      const tabletCanvas = HudCanvas();
+      const tabletCanvas = HudCanvasView({
+        isTablet: true,
+        stale: false,
+        variantData,
+      });
       const tabletNodes = collectNodes(tabletCanvas);
       assert.ok(
         hasStyleProperty(tabletNodes, "paddingHorizontal", 20),

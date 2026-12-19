@@ -6,17 +6,14 @@ import { PrototypeSwitcher } from "./PrototypeSwitcher";
 import { HudVariantA } from "./HudVariantA";
 import { HudVariantB } from "./HudVariantB";
 import { HudVariantC } from "./HudVariantC";
-import { DEFAULT_PROTOTYPE_DATA, type MockTelemetry } from "./PrototypeShared";
+import type { HudVariantData } from "../../utils/hudVariantData";
 
 interface Props {
   initialVariant?: "A" | "B" | "C";
-  telemetry?: MockTelemetry;
+  telemetry: HudVariantData;
 }
 
-export function PrototypeHudCanvas({
-  initialVariant = "A",
-  telemetry = DEFAULT_PROTOTYPE_DATA,
-}: Props) {
+export function PrototypeHudCanvas({ initialVariant = "A", telemetry }: Props) {
   const windowDims = useWindowDimensions();
   const width = windowDims?.width ?? 844;
   const isTablet = width >= 768;
@@ -24,22 +21,8 @@ export function PrototypeHudCanvas({
   const [variant, setVariant] = useState<"A" | "B" | "C">(initialVariant);
   const [radioBanner, setRadioBanner] = useState<string | null>(null);
 
-  const handlePrompt = (promptKey: string) => {
-    let msg = "";
-    if (promptKey === "BOX_THIS_LAP") {
-      msg =
-        '📻 "Box, box. Pit confirm received. Inters ready, exit P7 in clean air."';
-    } else if (promptKey === "CROSSOVER") {
-      msg =
-        '📻 "Rain update: 18% track dampness. Intermediate crossover in 2m45s."';
-    } else if (promptKey === "REJOIN") {
-      msg =
-        '📻 "Rejoin status: Pit now exits P7. Clean air window 4.2s ahead of Alonso."';
-    } else if (promptKey === "TYRE_STATUS") {
-      msg =
-        '📻 "Tyres: Rear carcass running 103°C. Thermal degradation is within limits."';
-    }
-    setRadioBanner(msg);
+  const handlePrompt = (_promptKey: string) => {
+    setRadioBanner('📻 "Prototype canvas — prompts are not wired here."');
     setTimeout(() => setRadioBanner(null), 4000);
   };
 

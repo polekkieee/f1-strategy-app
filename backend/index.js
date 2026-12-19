@@ -1,7 +1,10 @@
 import express from "express";
 import http from "http";
 import cors from "cors";
-import { start as startTelemetry, stop as stopTelemetry } from "./telemetryService.js";
+import {
+  start as startTelemetry,
+  stop as stopTelemetry,
+} from "./telemetryService.js";
 import { initializeWebSocket, broadcast } from "./websocketServer.js";
 import { suggestAiRaceStrategy } from "./strategyAI.js";
 import { raceStore } from "./raceStateStore.js";
@@ -12,13 +15,12 @@ const server = http.createServer(app);
 
 // Add middleware
 app.use(cors()); // Enable CORS for all routes
-app.use(express.json()); // Parse JSON bodies
+app.use(express.json({ limit: "16kb" })); // Parse JSON bodies (strategy requests carry no payload)
 
 // Add basic health check endpoint
 app.get("/health", (req, res) => {
   res.status(200).json({ status: "ok", timestamp: new Date().toISOString() });
 });
-
 
 // Generate strategy endpoint
 // ensure cooldown on AI api calls
@@ -28,7 +30,16 @@ const COOLDOWN_MS = 15000; // 15 seconds
 app.post("/api/generate-strategy", async (req, res) => {
   const wait = COOLDOWN_MS - (Date.now() - lastStrategyRequest);
   if (wait > 0) {
-    return res.status(429).json({ error: "Strategy AI is on cooldown.", retryAfterMs: wait });
+    return res
+      .status(429)
+      .json({ error: "Strategy AI is on cooldown.", retryAfterMs: wait });
+  }
+  // Do not burn an AI call (or the cooldown) before any session data exists.
+  if (!raceStore.state.trackName || raceStore.state.currentLap < 1) {
+    return res.status(409).json({
+      error:
+        "No active session telemetry yet. Start a session in the game first.",
+    });
   }
   lastStrategyRequest = Date.now();
 
@@ -37,11 +48,15 @@ app.post("/api/generate-strategy", async (req, res) => {
     const plan = await suggestAiRaceStrategy(snapshot);
     res.status(200).json({
       status: "ok",
-      strategy: { ...plan, generatedAtLap: snapshot.currentLap, generatedAt: Date.now() },
+      strategy: {
+        ...plan,
+        generatedAtLap: snapshot.currentLap,
+        generatedAt: Date.now(),
+      },
     });
   } catch (error) {
     console.error("Error generating strategy:", error);
-    lastStrategyRequest = Date.now() - COOLDOWN_MS + 3000;   // allow a retry after 3 s
+    lastStrategyRequest = Date.now() - COOLDOWN_MS + 3000; // allow a retry after 3 s
     res.status(500).json({ error: "Failed to generate strategy" });
   }
 });
@@ -56,7 +71,9 @@ try {
 
   // 10Hz broadcast loop that reads from the isolated store
   let dirty = true;
-  raceStore.subscribe(() => { dirty = true; });
+  raceStore.subscribe(() => {
+    dirty = true;
+  });
 
   setInterval(() => {
     if (!dirty) return;
@@ -79,7 +96,9 @@ const HOST = process.env.HOST || "0.0.0.0";
 
 // Start the server
 server.listen(PORT, HOST, () => {
-  console.log(`🌐 Express + WebSocket server listening on http://${HOST}:${PORT}`);
+  console.log(
+    `🌐 Express + WebSocket server listening on http://${HOST}:${PORT}`
+  );
 });
 
 // Handle graceful shutdown

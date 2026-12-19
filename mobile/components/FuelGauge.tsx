@@ -11,27 +11,28 @@ const STATUS_LABELS: Record<FuelStatus, string> = {
 };
 
 export interface FuelGaugeViewProps {
-  margin: number;
+  /** null = no telemetry received yet; rendered as a placeholder, not 0.0 */
+  margin: number | null;
 }
 
 export function FuelGaugeView({ margin }: FuelGaugeViewProps) {
-  const threshold = getFuelThreshold(margin);
-  const formattedMargin = formatFuelMargin(margin);
-  const statusLabel = STATUS_LABELS[threshold.status];
+  const hasData = margin !== null && Number.isFinite(margin);
+  const threshold = getFuelThreshold(hasData ? margin : 0);
+  const formattedMargin = hasData ? formatFuelMargin(margin) : "—";
+  const statusLabel = hasData ? STATUS_LABELS[threshold.status] : "NO DATA";
+  const valueColor = hasData ? threshold.color : colors.muted;
 
   // Visual gauge bar mapping: range from -2.0 to +2.0 laps (clamped)
-  const clampedMargin = Math.max(-2, Math.min(2, margin));
+  const clampedMargin = Math.max(-2, Math.min(2, hasData ? margin : 0));
   // percentage for indicator cursor (0% at -2.0 laps, 50% at 0.0 laps, 100% at +2.0 laps)
   const cursorPercent = ((clampedMargin + 2) / 4) * 100;
 
   return (
     <Card title="FUEL MARGIN">
       <View style={s.headerRow}>
-        <Text style={[s.value, { color: threshold.color }]}>
-          {formattedMargin}
-        </Text>
-        <View style={[s.badge, { borderColor: threshold.color }]}>
-          <Text style={[s.badgeText, { color: threshold.color }]}>
+        <Text style={[s.value, { color: valueColor }]}>{formattedMargin}</Text>
+        <View style={[s.badge, { borderColor: valueColor }]}>
+          <Text style={[s.badgeText, { color: valueColor }]}>
             {statusLabel}
           </Text>
         </View>
@@ -47,7 +48,11 @@ export function FuelGaugeView({ margin }: FuelGaugeViewProps) {
           <View
             style={[
               s.cursor,
-              { left: `${cursorPercent}%`, backgroundColor: threshold.color },
+              {
+                left: `${cursorPercent}%`,
+                backgroundColor: valueColor,
+                opacity: hasData ? 1 : 0.35,
+              },
             ]}
           />
         </View>
@@ -64,7 +69,8 @@ export function FuelGaugeView({ margin }: FuelGaugeViewProps) {
 
 export function FuelGauge() {
   const margin = useRaceStore((s) => s.fuelRemainingLaps);
-  return <FuelGaugeView margin={margin} />;
+  const hasData = useRaceStore((s) => s.lastUpdateMs > 0);
+  return <FuelGaugeView margin={hasData ? margin : null} />;
 }
 
 const s = StyleSheet.create({

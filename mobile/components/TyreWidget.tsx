@@ -24,6 +24,8 @@ export interface TyreWidgetViewProps {
   actualCompound: string;
   tyreAge: number;
   showActualCompound: boolean;
+  /** false = no telemetry yet; corners render placeholders instead of 0%/0°C */
+  hasData?: boolean;
   corners: {
     lf: TyreCornerData;
     rf: TyreCornerData;
@@ -32,30 +34,36 @@ export interface TyreWidgetViewProps {
   };
 }
 
-function DualTempCorner({ corner }: { corner: TyreCornerData }) {
-  const wearClr = getTyreWearColor(corner.wear);
-  const surfClr = getTyreTempColor(corner.surfaceTemp);
-  const innerClr = getTyreTempColor(corner.innerTemp);
+function DualTempCorner({
+  corner,
+  hasData = true,
+}: {
+  corner: TyreCornerData;
+  hasData?: boolean;
+}) {
+  const wearClr = hasData ? getTyreWearColor(corner.wear) : colors.muted;
+  const surfClr = hasData ? getTyreTempColor(corner.surfaceTemp) : colors.muted;
+  const innerClr = hasData ? getTyreTempColor(corner.innerTemp) : colors.muted;
 
   return (
     <View style={[s.corner, { borderColor: wearClr }]}>
       <View style={s.cornerHeader}>
         <Text style={s.cLabel}>{corner.label}</Text>
         <Text style={[s.wearVal, { color: wearClr }]}>
-          {formatTyreWear(corner.wear)}
+          {hasData ? formatTyreWear(corner.wear) : "—"}
         </Text>
       </View>
       <View style={s.tempMatrix}>
         <View style={s.tempRow}>
           <Text style={s.tempTypeLabel}>SURF</Text>
           <Text style={[s.tempVal, { color: surfClr }]}>
-            {`${Math.round(corner.surfaceTemp || 0)}°C`}
+            {hasData ? `${Math.round(corner.surfaceTemp || 0)}°C` : "—"}
           </Text>
         </View>
         <View style={s.tempRow}>
           <Text style={s.tempTypeLabel}>CARC</Text>
           <Text style={[s.tempVal, { color: innerClr }]}>
-            {`${Math.round(corner.innerTemp || 0)}°C`}
+            {hasData ? `${Math.round(corner.innerTemp || 0)}°C` : "—"}
           </Text>
         </View>
       </View>
@@ -68,6 +76,7 @@ export function TyreWidgetView({
   actualCompound,
   tyreAge,
   showActualCompound,
+  hasData = true,
   corners,
 }: TyreWidgetViewProps) {
   const badgeText = (compound || "—").toUpperCase();
@@ -89,10 +98,10 @@ export function TyreWidgetView({
         <Text style={s.age}>{ageDisplay}</Text>
       </View>
       <View style={s.grid}>
-        {DualTempCorner({ corner: corners.lf })}
-        {DualTempCorner({ corner: corners.rf })}
-        {DualTempCorner({ corner: corners.lr })}
-        {DualTempCorner({ corner: corners.rr })}
+        <DualTempCorner corner={corners.lf} hasData={hasData} />
+        <DualTempCorner corner={corners.rf} hasData={hasData} />
+        <DualTempCorner corner={corners.lr} hasData={hasData} />
+        <DualTempCorner corner={corners.rr} hasData={hasData} />
       </View>
     </Card>
   );
@@ -104,6 +113,7 @@ export function TyreWidget() {
       c: x.visualTyreCompound || x.tireCompound,
       actual: x.actualTyreCompound,
       age: x.tireAgeLaps,
+      hasData: x.lastUpdateMs > 0,
       lfWear: x.tireWearLF,
       rfWear: x.tireWearRF,
       lrWear: x.tireWearLR,
@@ -153,6 +163,7 @@ export function TyreWidget() {
       actualCompound={t.actual}
       tyreAge={t.age}
       showActualCompound={showActual}
+      hasData={t.hasData}
       corners={corners}
     />
   );

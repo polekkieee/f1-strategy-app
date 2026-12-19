@@ -87,7 +87,11 @@ export function StrategyCardView({
         </View>
       )}
 
-      {plan && <Text style={s.why}>{plan.explanation}</Text>}
+      {plan && (
+        <Text style={s.why} numberOfLines={2}>
+          {plan.explanation}
+        </Text>
+      )}
       {plan ? (
         <Text style={s.meta}>
           Lap {plan.generatedAtLap} · {plan.confidence} confidence
@@ -99,6 +103,17 @@ export function StrategyCardView({
       {error && <Text style={s.err}>{error}</Text>}
 
       <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={
+          loading
+            ? "Generating strategy"
+            : cooldown > 0
+              ? `Strategy on cooldown, wait ${cooldown} seconds`
+              : plan
+                ? "Refresh strategy"
+                : "Generate strategy"
+        }
+        accessibilityState={{ disabled }}
         onPress={onGenerate}
         disabled={disabled}
         style={[s.btn, disabled && { opacity: 0.45 }]}
@@ -189,7 +204,7 @@ const s = StyleSheet.create({
     justifyContent: "center",
     paddingVertical: 8,
     marginTop: 8,
-    minHeight: 36,
+    minHeight: 44,
   },
   btnText: {
     color: colors.bg,

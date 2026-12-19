@@ -891,4 +891,30 @@ describe("processPacket - Session Lifecycle State Retention (Post-Race Freeze & 
     assert.equal(raceStore.state.sessionStatus, "active");
     assert.deepEqual(raceStore.state, createInitialState());
   });
+
+  it("keeps lap history truthful: skips 0ms laps and rewinds on flashback", () => {
+    const lap = (num, ms) =>
+      createLapDataPacket({
+        carOverrides: {
+          0: { m_carPosition: 1, m_currentLapNum: num, m_lastLapTimeInMS: ms },
+        },
+      });
+
+    // Out-lap completes with no timed lap yet: no 0 enters the history.
+    processPacket(raceStore.state, lap(2, 0));
+    assert.deepEqual(raceStore.state.lapTimeHistory, []);
+    assert.equal(raceStore.state.bestLapTime, 0);
+
+    processPacket(raceStore.state, lap(3, 92000));
+    processPacket(raceStore.state, lap(4, 91000));
+    assert.deepEqual(raceStore.state.lapTimeHistory, [92, 91]);
+    assert.equal(raceStore.state.bestLapTime, 91);
+
+    // Flashback to lap 3: the 91s lap never happened.
+    processPacket(raceStore.state, lap(3, 92000));
+    assert.equal(raceStore.state.currentLap, 3);
+    assert.deepEqual(raceStore.state.lapTimeHistory, [92]);
+    assert.equal(raceStore.state.bestLapTime, 92);
+    assert.equal(raceStore.state.lastLapTime, 92);
+  });
 });

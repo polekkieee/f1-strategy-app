@@ -22,6 +22,7 @@ export function PaceWidget() {
       weather: x.weather,
       dmg: x.carDamage.length,
       pen: x.playerPenalties.length,
+      hasData: x.lastUpdateMs > 0,
     }))
   );
   return (
@@ -32,7 +33,11 @@ export function PaceWidget() {
       {/* ASSUMPTION: ersStorage is raw joules (max ~4 MJ). Tell me if it's already a percentage. */}
       <Stat
         k="ERS"
-        v={`${Math.min(100, (p.ers / 4_000_000) * 100).toFixed(0)}%`}
+        v={
+          p.hasData
+            ? `${Math.min(100, (p.ers / 4_000_000) * 100).toFixed(0)}%`
+            : "—"
+        }
       />
       <Stat k="WEATHER" v={p.weather || "—"} />
       {(p.dmg > 0 || p.pen > 0) && (
