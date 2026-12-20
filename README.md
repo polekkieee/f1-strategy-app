@@ -75,3 +75,21 @@ are included as context. The AI prompt, the REJOIN? and CROSSOVER? radio
 answers all read this projection; the guardrails still decide whether a
 stop is allowed at all, so rejoin traffic can make a legal stop smarter
 but never make an illegal stop legal.
+
+## Pre-start phases (grid / formation / lights)
+
+Before lights out the dash used to look empty or stale. The game does
+send explicit pre-start signals, they just were not read:
+`m_safetyCarStatus` 3 means formation lap, the STLG event carries the
+number of red lights, LGOT is lights out, and LapData carries
+`m_gridPosition` plus `m_resultStatus` (1 = inactive, still on the
+grid). `backend/racePhase.js` derives an explicit phase
+(waiting/grid/formation/lights/racing) from those signals only. On the
+grid the dash shows your slot, tyre-temperature window and track
+temperature, and GENERATE PLAN already works so the opening plan is
+ready at the start; the session-start trigger deliberately waits for
+lights out. Freshness no longer relies on the session clock alone
+(it can sit frozen at 0 before the start): the backend counts handled
+packets, so "packets flowing, clock frozen" reads as live, while real
+silence from the game still reads as waiting/stale — that part is a
+game limitation PitAI cannot invent data for.

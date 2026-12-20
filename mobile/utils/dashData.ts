@@ -788,6 +788,7 @@ export function buildCalmVerdict(
 
 export interface DashData {
   family: SessionFamily;
+  racePhase: string;
   prompts: PromptDef[];
   quali: QualiData;
   sectors: SectorData[];
@@ -807,6 +808,77 @@ export interface DashData {
   alerts: DashAlert[];
 }
 
+export function isPreStart(phase: string | undefined): boolean {
+  return phase === "grid" || phase === "formation" || phase === "lights";
+}
+
+/**
+ * Calm pre-start verdict: grid slot, compound, tyre-temperature window
+ * and conditions — only what the game actually sends before lights out.
+ * GENERATE stays available so the opening plan is ready at the start.
+ */
+export function buildPreStartVerdict(
+  race: DashRaceInput,
+  strategy: StrategyInput,
+  now: number
+): Verdict {
+  const base = buildVerdict(
+    { ...strategy, plan: null },
+    0,
+    race.pitStopWindowIdealLap,
+    race.isConnected,
+    now
+  );
+  const grid =
+    race.gridPosition > 0
+      ? race.gridPosition
+      : race.playerPosition > 0
+        ? race.playerPosition
+        : null;
+  const headline =
+    race.racePhase === "formation"
+      ? "FORMATION LAP"
+      : race.racePhase === "lights"
+        ? `LIGHTS ${race.startLights ?? 0}/5`
+        : grid
+          ? `GRID P${grid}`
+          : "ON THE GRID";
+  const inners = [
+    race.tyreInnerTempLF,
+    race.tyreInnerTempRF,
+    race.tyreInnerTempLR,
+    race.tyreInnerTempRR,
+  ].filter((v) => v > 0);
+  const inWindow = inners.filter((v) => v >= 85 && v <= 100).length;
+  const tyreText =
+    inners.length > 0
+      ? inWindow === inners.length
+        ? "Tyres in window"
+        : `Tyres ${inWindow}/${inners.length} in window`
+      : null;
+  const conditions =
+    race.trackTemperature !== null && race.trackTemperature !== undefined
+      ? `Track ${race.trackTemperature}°C`
+      : race.weather
+        ? race.weather
+        : null;
+  const explanation =
+    [tyreText, conditions].filter(Boolean).join(" · ") || null;
+  return {
+    ...base,
+    state: race.racePhase === "lights" ? "urgent" : "stay",
+    headline,
+    lapsToGoText: grid && race.racePhase !== "grid" ? `P${grid}` : null,
+    targetCompound: null,
+    explanation,
+    metaText:
+      race.racePhase === "formation"
+        ? "Warm the tyres, plan ready at lights out"
+        : "Opening plan can be generated now",
+    urgent: race.racePhase === "lights",
+  };
+}
+
 export function buildDashData(
   race: DashRaceInput,
   strategy: StrategyInput,
@@ -823,6 +895,7 @@ export function buildDashData(
   const family = race.sessionProfile?.family ?? "unknown";
   return {
     family,
+    racePhase: race.racePhase ?? "waiting",
     prompts: promptsForFamily(family),
     quali: buildQuali(race, hasData),
     sectors: buildSectors(race, hasData),
@@ -830,11 +903,19 @@ export function buildDashData(
     trackText: hasData && race.trackName ? race.trackName : "—",
     sessionText: hasData && race.sessionType ? race.sessionType : "—",
     lapText:
-      race.sessionProfile?.isTimedSession && hasData && race.sessionTimeLeft > 0
-        ? formatClock(race.sessionTimeLeft)
-        : `LAP ${hasData ? race.currentLap : "–"}/${
-            hasData && race.totalLaps > 0 ? race.totalLaps : "–"
-          }`,
+      family === "race" && hasData && isPreStart(race.racePhase)
+        ? race.racePhase === "formation"
+          ? "FORMATION LAP"
+          : race.racePhase === "lights"
+            ? `LIGHTS ${race.startLights ?? 0}/5`
+            : "ON THE GRID"
+        : race.sessionProfile?.isTimedSession &&
+            hasData &&
+            race.sessionTimeLeft > 0
+          ? formatClock(race.sessionTimeLeft)
+          : `LAP ${hasData ? race.currentLap : "–"}/${
+              hasData && race.totalLaps > 0 ? race.totalLaps : "–"
+            }`,
     weatherText: hasData && race.weather ? race.weather.toUpperCase() : "—",
     rainText: !hasData
       ? "—"
@@ -844,17 +925,22 @@ export function buildDashData(
     isCompleted: race.sessionStatus?.toLowerCase() === "completed",
     safetyCarActive: getSafetyCarType(race.safetyCarStatus) !== null,
     verdict:
-      family === "race"
-        ? buildVerdict(
-            strategy,
-            race.currentLap,
-            race.pitStopWindowIdealLap,
-            race.isConnected,
-            now
-          )
-        : family === "qualifying"
-          ? buildQualiVerdict(strategy, race.isConnected, now)
-          : buildCalmVerdict(family, race, hasData),
+      family === "race" &&
+      hasData &&
+      isPreStart(race.racePhase) &&
+      !strategy.plan
+        ? buildPreStartVerdict(race, strategy, now)
+        : family === "race"
+          ? buildVerdict(
+              strategy,
+              race.currentLap,
+              race.pitStopWindowIdealLap,
+              race.isConnected,
+              now
+            )
+          : family === "qualifying"
+            ? buildQualiVerdict(strategy, race.isConnected, now)
+            : buildCalmVerdict(family, race, hasData),
     pace: buildPace(
       race.lastLapTime,
       race.bestLapTime,

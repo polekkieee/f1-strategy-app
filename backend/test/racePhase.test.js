@@ -1,0 +1,107 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { processPacket } from "../telemetryService.js";
+import { createInitialState } from "../raceStateStore.js";
+import { createTriggerEngine } from "../aiTriggers.js";
+import {
+  createSessionPacket,
+  createLapDataPacket,
+  createEventPacket,
+} from "./fixtures/packets.js";
+
+function raceState() {
+  const state = createInitialState();
+  processPacket(state, createSessionPacket({ m_sessionType: 15 }));
+  return state;
+}
+
+function lapPacket(overrides) {
+  return createLapDataPacket({
+    carOverrides: { 0: { m_carPosition: 7, m_gridPosition: 7, ...overrides } },
+  });
+}
+
+describe("racePhase pre-start detection", () => {
+  it("session packet alone (strategy menu) already reads as grid, lap 0", () => {
+    const state = raceState();
+    assert.equal(state.currentLap, 0);
+    assert.equal(state.racePhase, "grid");
+    assert.equal(state.trackTemperature, 32);
+  });
+
+  it("inactive result on the grid keeps grid phase even at lap 1", () => {
+    const state = raceState();
+    processPacket(state, lapPacket({ m_currentLapNum: 1, m_resultStatus: 1 }));
+    assert.equal(state.racePhase, "grid");
+    assert.equal(state.gridPosition, 7);
+  });
+
+  it("safetyCarStatus 3 is the formation lap", () => {
+    const state = raceState();
+    processPacket(
+      state,
+      createSessionPacket({ m_sessionType: 15, m_safetyCarStatus: 3 })
+    );
+    assert.equal(state.racePhase, "formation");
+    assert.equal(state.safetyCarStatusCode, 3);
+  });
+
+  it("STLG shows lights, LGOT starts racing", () => {
+    const state = raceState();
+    processPacket(
+      state,
+      createEventPacket({
+        m_eventStringCode: "STLG",
+        m_eventDetails: { numLights: 4 },
+      })
+    );
+    assert.equal(state.racePhase, "lights");
+    assert.equal(state.startLights, 4);
+    processPacket(
+      state,
+      createEventPacket({ m_eventStringCode: "LGOT", m_eventDetails: {} })
+    );
+    assert.equal(state.racePhase, "racing");
+    assert.equal(state.lightsOut, true);
+    assert.equal(state.startLights, 0);
+  });
+
+  it("joining mid-race without LGOT still reads as racing", () => {
+    const state = raceState();
+    processPacket(state, lapPacket({ m_currentLapNum: 12, m_resultStatus: 2 }));
+    assert.equal(state.racePhase, "racing");
+  });
+
+  it("packetCount proves flow while the session clock is frozen", () => {
+    const state = createInitialState();
+    const frozen = createSessionPacket({ m_sessionType: 15 });
+    frozen.m_header.m_sessionTime = 0;
+    processPacket(state, frozen);
+    const first = state.packetCount;
+    processPacket(state, frozen);
+    assert.equal(state.timestamp, 0);
+    assert.equal(state.packetCount, first + 1);
+  });
+
+  it("non-race sessions have no race phase", () => {
+    const state = createInitialState();
+    processPacket(state, createSessionPacket({ m_sessionType: 5 }));
+    assert.equal(state.racePhase, "none");
+  });
+
+  it("session-start trigger waits for lights out, not the grid", () => {
+    const engine = createTriggerEngine();
+    const grid = raceState();
+    grid.sessionUID = "uid-grid";
+    assert.equal(engine.observe(grid, { now: 1_000_000 }), null);
+    const formation = {
+      ...grid,
+      racePhase: "formation",
+      safetyCarStatusCode: 3,
+    };
+    assert.equal(engine.observe(formation, { now: 1_001_000 }), null);
+    const racing = { ...grid, racePhase: "racing", currentLap: 1 };
+    const trigger = engine.observe(racing, { now: 1_002_000 });
+    assert.equal(trigger?.key, "sessionStart");
+  });
+});

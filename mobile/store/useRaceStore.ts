@@ -123,7 +123,19 @@ export interface RaceState {
   availableTires: TyreSet[];
   rejoinProjection: RejoinProjection | null;
   gamePitStopRejoinPosition: number;
+  racePhase: RacePhase;
+  gridPosition: number;
+  resultStatus: number;
+  safetyCarStatusCode: number;
+  startLights: number;
+  lightsOut: boolean;
+  trackTemperature: number | null;
+  airTemperature: number | null;
+  packetCount: number;
 }
+
+export type RacePhase =
+  "waiting" | "grid" | "formation" | "lights" | "racing" | "completed" | "none";
 
 const initialState: RaceState = {
   timestamp: 0,
@@ -192,6 +204,15 @@ const initialState: RaceState = {
   availableTires: [],
   rejoinProjection: null,
   gamePitStopRejoinPosition: 0,
+  racePhase: "waiting",
+  gridPosition: 0,
+  resultStatus: -1,
+  safetyCarStatusCode: -1,
+  startLights: 0,
+  lightsOut: false,
+  trackTemperature: null,
+  airTemperature: null,
+  packetCount: 0,
 };
 
 interface RaceStore extends RaceState {
@@ -254,8 +275,13 @@ export const useRaceStore = create<RaceStore>((set) => ({
         if (next[k] && JSON.stringify(next[k]) === JSON.stringify(s[k]))
           delete next[k];
       }
-      // "fresh" = the game actually produced new data (backend timestamp changed)
-      const fresh = !!data.timestamp && data.timestamp !== s.timestamp;
+      // "fresh" = the game actually produced new data. The session clock
+      // can sit frozen at 0 before the start while packets still flow,
+      // so the backend packet counter counts as freshness too.
+      const fresh =
+        (!!data.timestamp && data.timestamp !== s.timestamp) ||
+        (typeof data.packetCount === "number" &&
+          data.packetCount !== s.packetCount);
       return fresh ? { ...next, lastUpdateMs: Date.now() } : next;
     }),
 }));

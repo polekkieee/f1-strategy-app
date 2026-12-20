@@ -899,6 +899,10 @@ describe("processPacket - Session Lifecycle State Retention (Post-Race Freeze & 
     assert.deepEqual(raceStore.state, {
       ...createInitialState(),
       sessionUID: "123456789",
+      // The SSTA packet itself counts as flow; family is unknown until
+      // the first session packet, so no race phase yet.
+      packetCount: 1,
+      racePhase: "none",
     });
   });
 

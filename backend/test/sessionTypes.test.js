@@ -136,6 +136,7 @@ describe("AI trigger engine", () => {
     sessionType: "Race",
     sessionProfile: sessionProfileForTypeId(15),
     currentLap: 1,
+    racePhase: "racing",
     totalLaps: 30,
     ...overrides,
   });

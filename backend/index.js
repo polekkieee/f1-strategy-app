@@ -92,7 +92,13 @@ app.post("/api/generate-strategy", async (req, res) => {
       .json({ error: "Strategy AI is already working.", retryAfterMs: 3000 });
   }
   // Do not burn an AI call (or the cooldown) before any session data exists.
-  if (!raceStore.state.trackName || raceStore.state.currentLap < 1) {
+  const preStart = ["grid", "formation", "lights"].includes(
+    raceStore.state.racePhase
+  );
+  if (
+    !raceStore.state.trackName ||
+    (raceStore.state.currentLap < 1 && !preStart)
+  ) {
     return res.status(409).json({
       error:
         "No active session telemetry yet. Start a session in the game first.",

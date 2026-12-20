@@ -4,6 +4,7 @@ import { F1_25_CONSTANTS, F1_25_HELPERS } from "./udpAppendices.js";
 import { raceStore, resetState } from "./raceStateStore.js";
 import { sessionProfileForTypeId } from "./sessionProfile.js";
 import { computeRejoinProjection } from "./rejoinTraffic.js";
+import { deriveRacePhase } from "./racePhase.js";
 
 const { PACKET_IDS } = F1_25_CONSTANTS;
 
@@ -129,6 +130,9 @@ function handleSession(state, sessionData) {
   state.safetyCarStatus = F1_25_HELPERS.getSafetyCarStatus(
     sessionData.m_safetyCarStatus
   );
+  state.safetyCarStatusCode = sessionData.m_safetyCarStatus ?? -1;
+  state.trackTemperature = sessionData.m_trackTemperature ?? null;
+  state.airTemperature = sessionData.m_airTemperature ?? null;
   // Family/game rejoin prediction may only arrive with this packet.
   refreshRejoinProjection(state);
 }
@@ -198,6 +202,8 @@ function handleLapData(state, lapData) {
   if (!me) return;
 
   state.playerPosition = me.m_carPosition;
+  state.gridPosition = me.m_gridPosition ?? 0;
+  state.resultStatus = me.m_resultStatus ?? -1;
   state.driverStatus = me.m_driverStatus ?? -1;
   // Traffic for qualifying run timing: other cars on a flying lap.
   state.carsOnFlyingLap = (lapData.m_lapData ?? []).filter(
@@ -380,6 +386,13 @@ function handleEvent(state, eventData) {
     case "SEND": // Session Ended
       state.sessionStatus = "completed";
       break;
+    case "STLG": // Start lights: number of red lights showing
+      state.startLights = eventData.m_eventDetails?.numLights ?? 0;
+      break;
+    case "LGOT": // Lights out: the race is on
+      state.lightsOut = true;
+      state.startLights = 0;
+      break;
     case "PENA": // Penalty
       if (eventData.m_eventDetails?.vehicleIdx === playerCarIndex) {
         switch (eventData.m_eventDetails.penaltyType) {
@@ -535,6 +548,8 @@ function dispatchPacket(state, packet) {
       break;
   }
 
+  state.packetCount = (state.packetCount ?? 0) + 1;
+  state.racePhase = deriveRacePhase(state);
   return state;
 }
 
