@@ -6,13 +6,13 @@ import {
   formatTyreWear,
   TYRE_TEMP_BANDS,
 } from "../utils/tyre";
-import { colors } from "../ui/theme";
+import { colors, palette } from "../ui/theme";
 
 describe("Tyre Thermal Banding & Wear Formatting (Seam 2)", () => {
   it("classifies tyre temperatures into chromatic bands (< 80 sub-cooling, 85-100 nominal, 100-105 blistering, > 105 critical)", () => {
     // Sub-cooling blue: < 80°C
-    assert.equal(getTyreTempColor(75), "#38bdf8"); // Sub-cooling blue (colors.accent)
-    assert.equal(getTyreTempColor(79.9), "#38bdf8");
+    assert.equal(getTyreTempColor(75), palette.blue); // Sub-cooling blue
+    assert.equal(getTyreTempColor(79.9), palette.blue);
 
     // Nominal green: 85 - 100°C
     assert.equal(getTyreTempColor(85), colors.good);
@@ -20,8 +20,8 @@ describe("Tyre Thermal Banding & Wear Formatting (Seam 2)", () => {
     assert.equal(getTyreTempColor(100), colors.good);
 
     // Warm-up transition: between 80°C and 85°C (maps to sub-cooling blue / approaching window)
-    assert.equal(getTyreTempColor(80), "#38bdf8");
-    assert.equal(getTyreTempColor(84), "#38bdf8");
+    assert.equal(getTyreTempColor(80), palette.blue);
+    assert.equal(getTyreTempColor(84), palette.blue);
 
     // Blistering amber: > 100°C up to 105°C (100.1 to 105)
     assert.equal(getTyreTempColor(100.1), colors.warn);

@@ -9,6 +9,7 @@ describe("Session Lifecycle Observer & Post-Race Store (Seam 1)", () => {
     usePostRaceStore.getState().reset();
     useRaceStore.setState({
       sessionStatus: "active",
+      sessionUID: "",
       playerPosition: 1,
       currentLap: 10,
       totalLaps: 50,

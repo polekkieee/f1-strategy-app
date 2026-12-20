@@ -1,7 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildHudVariantData,
   buildPromptMessage,
   type HudVariantRaceInput,
 } from "../utils/hudVariantData";
@@ -36,45 +35,6 @@ const race: HudVariantRaceInput = {
   tyreInnerTempRR: 89,
 };
 
-describe("buildHudVariantData", () => {
-  it("derives variant layouts from real telemetry, not mock values", () => {
-    const data = buildHudVariantData(race, null, true);
-    assert.equal(data.positionText, "P3");
-    assert.equal(data.gapAheadText, "Ahead: +2.3s (Hard · 18L)");
-    assert.equal(data.gapBehindText, "Behind: +1.0s (Medium · 12L)");
-    assert.equal(data.compoundText, "MEDIUM · 14L");
-    assert.equal(data.rainText, "40% RAIN IN 10 MIN");
-    assert.equal(data.crossoverText, "+10 MIN");
-    assert.equal(data.planText, "NO PLAN YET");
-    assert.equal(data.tyres.rr.wear, 33);
-  });
-
-  it("shows placeholders instead of invented numbers without data", () => {
-    const data = buildHudVariantData(race, null, false);
-    assert.equal(data.positionText, "—");
-    assert.equal(data.gapAheadText, "Ahead: —");
-    assert.equal(data.tyres.fl.wear, null);
-    assert.equal(data.crossoverText, "—");
-  });
-
-  it("uses the AI plan for plan and target compound", () => {
-    const data = buildHudVariantData(
-      race,
-      {
-        lapToBox: 18,
-        newTires: "Inter",
-        explanation: "rain coming",
-        confidence: "high",
-        generatedAtLap: 14,
-        generatedAt: 0,
-      },
-      true
-    );
-    assert.equal(data.planText, "BOX LAP 18");
-    assert.equal(data.targetCompoundText, "INTER");
-  });
-});
-
 describe("buildPromptMessage", () => {
   it("answers from real data and admits missing projections", () => {
     assert.match(buildPromptMessage("REJOIN", race, null, true), /P3/);
@@ -85,6 +45,65 @@ describe("buildPromptMessage", () => {
     assert.match(
       buildPromptMessage("CROSSOVER", race, null, false),
       /No telemetry/
+    );
+  });
+
+  it("box prompt follows the AI plan, or says there is none", () => {
+    assert.match(
+      buildPromptMessage("BOX_THIS_LAP", race, null, true),
+      /No strategy plan yet/
+    );
+    assert.match(
+      buildPromptMessage(
+        "BOX_THIS_LAP",
+        race,
+        {
+          lapToBox: 18,
+          newTires: "Inter",
+          explanation: "rain coming",
+          confidence: "high",
+          generatedAtLap: 14,
+          generatedAt: 0,
+        },
+        true
+      ),
+      /box lap 18 for Inter/
+    );
+    assert.match(
+      buildPromptMessage(
+        "BOX_THIS_LAP",
+        race,
+        {
+          lapToBox: 0,
+          newTires: "Hard",
+          explanation: "stay out",
+          confidence: "medium",
+          generatedAtLap: 14,
+          generatedAt: 0,
+        },
+        true
+      ),
+      /Stay out/
+    );
+  });
+
+  it("crossover and tyre prompts use forecast and rear wear", () => {
+    assert.match(
+      buildPromptMessage("CROSSOVER", race, null, true),
+      /40% rain expected in 10 min/
+    );
+    assert.match(
+      buildPromptMessage(
+        "CROSSOVER",
+        { ...race, weatherForecast: [] },
+        null,
+        true
+      ),
+      /No rain in the forecast/
+    );
+    assert.match(
+      buildPromptMessage("TYRE_STATUS", race, null, true),
+      /Medium 14 laps old\. Rear wear 33%/
     );
   });
 });

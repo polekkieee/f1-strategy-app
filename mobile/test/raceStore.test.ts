@@ -8,6 +8,7 @@ describe("useRaceStore & Schema Synchronization", () => {
     useRaceStore.setState({
       timestamp: 0,
       sessionStatus: "active",
+      sessionUID: "",
       trackName: "",
       sessionType: "",
       totalLaps: 0,
@@ -69,6 +70,7 @@ describe("useRaceStore & Schema Synchronization", () => {
     useRaceStore.getState().updateTelemetry({
       timestamp: 1000,
       sessionStatus: "active",
+      sessionUID: "",
       actualTyreCompound: "C3",
       visualTyreCompound: "Soft",
       carAheadActualTyreCompound: "C2",

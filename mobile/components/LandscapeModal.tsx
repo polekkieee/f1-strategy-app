@@ -20,7 +20,7 @@ export interface LandscapeModalProps extends ModalProps {
 export function LandscapeModal({
   supportedOrientations = LANDSCAPE_MODAL_ORIENTATIONS,
   transparent = true,
-  animationType = "slide",
+  animationType = "fade",
   children,
   ...props
 }: LandscapeModalProps): ReactNode {

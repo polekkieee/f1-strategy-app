@@ -3,6 +3,7 @@ import { create } from "zustand";
 export interface RaceState {
   timestamp: number;
   sessionStatus: string;
+  sessionUID: string;
   trackName: string;
   sessionType: string;
   totalLaps: number;
@@ -57,6 +58,7 @@ export interface RaceState {
 const initialState: RaceState = {
   timestamp: 0,
   sessionStatus: "active",
+  sessionUID: "",
   trackName: "",
   sessionType: "",
   totalLaps: 0,

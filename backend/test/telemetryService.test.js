@@ -889,7 +889,49 @@ describe("processPacket - Session Lifecycle State Retention (Post-Race Freeze & 
     processPacket(raceStore.state, sstaEvent);
 
     assert.equal(raceStore.state.sessionStatus, "active");
-    assert.deepEqual(raceStore.state, createInitialState());
+    assert.deepEqual(raceStore.state, {
+      ...createInitialState(),
+      sessionUID: "123456789",
+    });
+  });
+
+  it("does not inherit 'completed' when a new sessionUID arrives without SSTA (Time Trial after a race)", () => {
+    processPacket(raceStore.state, sessionPacketFixture);
+    processPacket(raceStore.state, lapDataPacketFixture);
+    processPacket(
+      raceStore.state,
+      createEventPacket({ m_eventStringCode: "SEND" })
+    );
+    assert.equal(raceStore.state.sessionStatus, "completed");
+
+    // Entering Time Trial: new sessionUID, no SSTA event.
+    processPacket(
+      raceStore.state,
+      createSessionPacket({
+        m_header: { m_sessionUID: 987654321n },
+        m_sessionType: 18,
+        m_totalLaps: 1,
+      })
+    );
+
+    assert.equal(raceStore.state.sessionStatus, "active");
+    assert.equal(raceStore.state.sessionUID, "987654321");
+    assert.equal(raceStore.state.sessionType, "Time Trial");
+    assert.equal(raceStore.state.currentLap, 0);
+    assert.deepEqual(raceStore.state.lapTimeHistory, []);
+  });
+
+  it("keeps retained end-of-session state for packets of the same sessionUID", () => {
+    processPacket(raceStore.state, sessionPacketFixture);
+    processPacket(raceStore.state, lapDataPacketFixture);
+    processPacket(
+      raceStore.state,
+      createEventPacket({ m_eventStringCode: "SEND" })
+    );
+    processPacket(raceStore.state, sessionPacketFixture);
+
+    assert.equal(raceStore.state.sessionStatus, "completed");
+    assert.equal(raceStore.state.currentLap, 3);
   });
 
   it("keeps lap history truthful: skips 0ms laps and rewinds on flashback", () => {

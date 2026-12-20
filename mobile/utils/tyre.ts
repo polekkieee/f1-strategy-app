@@ -1,26 +1,26 @@
-import { colors } from "../ui/theme";
+import { colors, palette } from "../ui/theme";
 
 export const TYRE_TEMP_BANDS = {
   SUB_COOLING: {
     max: 85,
-    color: "#38bdf8", // Sub-cooling blue
+    color: palette.blue, // Sub-cooling blue
     label: "SUB-COOLING",
   },
   NOMINAL: {
     min: 85,
     max: 100,
-    color: colors.good, // #22c55e Nominal green
+    color: colors.good, // Nominal green
     label: "NOMINAL",
   },
   BLISTERING: {
     min: 100,
     max: 105,
-    color: colors.warn, // #f59e0b Blistering amber
+    color: colors.warn, // Blistering amber
     label: "BLISTERING",
   },
   CRITICAL: {
     min: 105,
-    color: colors.bad, // #ef4444 Critical red
+    color: colors.bad, // Critical red
     label: "CRITICAL",
   },
 };
@@ -42,7 +42,7 @@ export function getTyreTempColor(tempC: number): string {
   if (tempC >= 85) {
     return colors.good;
   }
-  return "#38bdf8";
+  return palette.blue;
 }
 
 /**

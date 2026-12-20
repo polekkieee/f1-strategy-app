@@ -278,6 +278,7 @@ describe("Post-Race Summary Sheet Component (Seam 2)", () => {
     usePostRaceStore.getState().reset();
     useRaceStore.setState({
       sessionStatus: "active",
+      sessionUID: "",
       playerPosition: 4,
       currentLap: 40,
       totalLaps: 50,
