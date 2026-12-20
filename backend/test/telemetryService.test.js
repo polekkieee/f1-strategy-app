@@ -1008,3 +1008,60 @@ describe("processPacket - Session Lifecycle State Retention (Post-Race Freeze & 
     assert.equal(raceStore.state.carBehindIndex, 1);
   });
 });
+
+describe("processPacket - gap sanity", () => {
+  beforeEach(() => {
+    raceStore.reset();
+  });
+
+  it("rejects an impossible 65s interval in lap 2 (rig screenshot)", () => {
+    // Player P7 lap 2, direct delta claims 1m05.236 to P6 while the
+    // leader gaps are bursty/inconsistent. Honest empty beats invented.
+    const packet = createLapDataPacket({
+      carOverrides: {
+        0: {
+          m_carPosition: 7,
+          m_currentLapNum: 2,
+          m_deltaToCarInFrontMinutesPart: 1,
+          m_deltaToCarInFrontMSPart: 5236,
+          m_deltaToRaceLeaderMinutesPart: 0,
+          m_deltaToRaceLeaderMSPart: 9000,
+        },
+        1: {
+          m_carPosition: 6,
+          m_currentLapNum: 2,
+          m_deltaToRaceLeaderMinutesPart: 1,
+          m_deltaToRaceLeaderMSPart: 2000,
+        },
+        2: {
+          m_carPosition: 8,
+          m_currentLapNum: 2,
+          m_deltaToCarInFrontMinutesPart: 0,
+          m_deltaToCarInFrontMSPart: 717,
+          m_deltaToRaceLeaderMinutesPart: 0,
+          m_deltaToRaceLeaderMSPart: 9717,
+        },
+      },
+    });
+    processPacket(raceStore.state, packet);
+    assert.equal(raceStore.state.gapAhead, 0);
+    assert.equal(raceStore.state.gapBehind, 0.717);
+  });
+
+  it("keeps a large interval late in a race when it can exist", () => {
+    const packet = createLapDataPacket({
+      carOverrides: {
+        0: {
+          m_carPosition: 10,
+          m_currentLapNum: 30,
+          m_deltaToCarInFrontMinutesPart: 1,
+          m_deltaToCarInFrontMSPart: 5236,
+        },
+        1: { m_carPosition: 9, m_currentLapNum: 30 },
+        2: { m_carPosition: 11, m_currentLapNum: 30 },
+      },
+    });
+    processPacket(raceStore.state, packet);
+    assert.equal(raceStore.state.gapAhead, 65.236);
+  });
+});

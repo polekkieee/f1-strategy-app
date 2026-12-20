@@ -261,6 +261,44 @@ describe("dash mapper: verdict", () => {
   });
 });
 
+describe("dash mapper: standing plan revalidation", () => {
+  const noStop = {
+    plan: { ...plan, lapToBox: 0, explanation: "no stop needed" },
+    status: "idle" as const,
+    error: null,
+    cooldownUntil: 0,
+  };
+
+  it("never shows NO MORE STOPS while a mandatory stop is owed", () => {
+    const data = buildDashData(
+      race({ currentLap: 2, totalLaps: 18, numPitStopsTaken: 0 }),
+      noStop,
+      false,
+      NOW
+    );
+    assert.equal(data.verdict.headline, "STOP STILL OWED");
+    assert.equal(data.verdict.outdated, true);
+  });
+
+  it("keeps NO MORE STOPS after the stop, and damage wording consistent", () => {
+    const done = buildDashData(
+      race({ numPitStopsTaken: 1 }),
+      noStop,
+      false,
+      NOW
+    );
+    assert.equal(done.verdict.headline, "NO MORE STOPS");
+
+    const hurt = buildDashData(
+      race({ numPitStopsTaken: 1, carDamage: ["Front Right Wing: 25"] }),
+      noStop,
+      false,
+      NOW
+    );
+    assert.match(hurt.verdict.explanation ?? "", /Damage noted/);
+  });
+});
+
 describe("dash mapper: pace (honest last-vs-best, no invented live delta)", () => {
   it("signs and tones the delta, clamps the bar to ±2s", () => {
     const pace = buildPace(107.423, 107.0, race().lapTimeHistory, true);
@@ -270,11 +308,11 @@ describe("dash mapper: pace (honest last-vs-best, no invented live delta)", () =
     assert.equal(pace.lastText, "1:47.423");
     assert.equal(pace.bestText, "1:47.000");
 
-    const faster = buildPace(106.9, 107.0, [], true);
+    const faster = buildPace(106.9, 107.0, [107.0, 106.9], true);
     assert.equal(faster.deltaText, "-0.100s");
     assert.equal(faster.deltaTone, "good");
 
-    assert.equal(buildPace(120, 100, [], true).barFraction, 1);
+    assert.equal(buildPace(120, 100, [100, 120], true).barFraction, 1);
   });
 
   it("derives trend from last 3 vs previous 3 laps and placeholders without data", () => {
@@ -282,6 +320,11 @@ describe("dash mapper: pace (honest last-vs-best, no invented live delta)", () =
     assert.match(pace.trendText, /^TREND -0\.\d{3}s \/ LAP$/);
     assert.equal(pace.trendTone, "good");
     assert.equal(buildPace(107, 107, [107, 107], true).trendText, "TREND —");
+
+    // One completed lap: last == best by construction, no delta.
+    const single = buildPace(95.2, 95.2, [95.2], true);
+    assert.equal(single.deltaSeconds, null);
+    assert.equal(single.deltaText, "—");
 
     const empty = buildPace(107, 107, [], false);
     assert.equal(empty.deltaText, "—");
@@ -308,6 +351,26 @@ describe("dash mapper: relative / tyres / fuel-ers / alerts", () => {
     );
     assert.match(hurt.signalText ?? "", /DAMAGE \(1\)/);
     assert.match(hurt.signalText ?? "", /PENALTY \+5s/);
+
+    // Rig screenshot lap 2/18: "-65.236" to P6 cannot exist yet.
+    const absurd = buildRelative(
+      race({ currentLap: 2, playerPosition: 7, gapAhead: 65.236 }),
+      true
+    );
+    assert.equal(absurd.ahead.gapText, "—");
+    const late = buildRelative(
+      race({ currentLap: 30, gapAhead: 65.236 }),
+      true
+    );
+    assert.equal(late.ahead.gapText, "-65.236");
+
+    // Damage signal fits: short part names, no mid-word truncation.
+    const wing = buildRelative(
+      race({ carDamage: ["Front Right Wing: 25"] }),
+      true
+    );
+    assert.match(wing.signalText ?? "", /FR wing/);
+    assert.doesNotMatch(wing.signalText ?? "", /Front Righ/);
 
     const empty = buildRelative(race(), false);
     assert.equal(empty.ahead.gapText, "—");

@@ -70,7 +70,12 @@ export function RelativePanelView({
       <RivalRow row={behind} compact={compact} />
 
       {relative.signalText ? (
-        <Text style={s.signal} numberOfLines={1}>
+        <Text
+          style={s.signal}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.8}
+        >
           {relative.signalText}
         </Text>
       ) : null}

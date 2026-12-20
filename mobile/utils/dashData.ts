@@ -243,7 +243,11 @@ export function buildPace(
   const bestText = hasData ? formatLapTime(bestLapTime) : "--:--.---";
 
   let deltaSeconds: number | null = null;
-  if (hasData && lastLapTime > 0 && bestLapTime > 0) {
+  // One completed lap makes last == best by construction; "±0.000s"
+  // then reads as a measurement while it says nothing (rig screenshot
+  // lap 2/18). A delta needs at least two laps to compare.
+  const completedLaps = (lapTimeHistory ?? []).filter((x) => x > 0).length;
+  if (hasData && lastLapTime > 0 && bestLapTime > 0 && completedLaps >= 2) {
     deltaSeconds = lastLapTime - bestLapTime;
   }
   const deltaTone =
@@ -320,7 +324,13 @@ export function buildRelative(race: DashRaceInput, hasData: boolean): Relative {
             : "AHEAD"
           : `P${pos + 1}`
         : key.toUpperCase(),
-    gapText: hasData ? formatGap(gap, sign) : "—",
+    // Second line of defence behind the backend gap sanity: an
+    // interval that cannot exist yet this early (P6 "-65.236" in
+    // lap 2) renders as an honest dash, never as a measurement.
+    gapText:
+      hasData && gap <= 25 + Math.max(race.currentLap, 0) * 8
+        ? formatGap(gap, sign)
+        : "—",
     compound: hasData ? compound : "",
     ageText: hasData && compound ? `${age}L` : null,
     lastLapText: hasData ? formatLapTime(lastLap) : "--:--.---",
@@ -328,8 +338,15 @@ export function buildRelative(race: DashRaceInput, hasData: boolean): Relative {
 
   const signals: string[] = [];
   if (hasData && race.carDamage.length > 0) {
+    // Short part names so the signal fits the panel instead of
+    // truncating mid-word ("Front Righ..." on the rig).
+    const shortPart = (part: string) =>
+      part
+        .replace("Front Left Wing", "FL wing")
+        .replace("Front Right Wing", "FR wing")
+        .replace("Rear Wing", "Rear wing");
     const parts = race.carDamage
-      .map((d) => parseDamage(d).part)
+      .map((d) => shortPart(parseDamage(d).part))
       .filter(Boolean)
       .slice(0, 2)
       .join(", ");
@@ -994,6 +1011,41 @@ export function buildDashData(
   // Stale must reach the verdict, not just the pill: a plan computed
   // from old data is labelled as last-known with its age (the whole
   // main area is also dimmed in DashView).
+  // Re-validate the standing plan against current telemetry: a plan
+  // is only guardrail-checked when generated, so one made before the
+  // session identified itself (or before damage) could keep saying
+  // NO MORE STOPS while a mandatory stop is owed. The dash never
+  // shows that headline in that state.
+  if (
+    hasData &&
+    family === "race" &&
+    strategy.plan &&
+    strategy.plan.lapToBox === 0 &&
+    race.totalLaps > 10 &&
+    (race.numPitStopsTaken ?? 0) === 0 &&
+    !/rain|storm|wet/i.test(race.weather ?? "")
+  ) {
+    data.verdict = {
+      ...data.verdict,
+      state: "outdated",
+      headline: "STOP STILL OWED",
+      lapsToGoText: "STAY OUT FOR NOW",
+      explanation: "Mandatory stop still to make — refresh plan",
+      outdated: true,
+    };
+  } else if (
+    hasData &&
+    race.carDamage.length > 0 &&
+    data.verdict.explanation &&
+    /no stop needed/i.test(data.verdict.explanation)
+  ) {
+    // "DAMAGE RECEIVED / no stop needed" reads as a contradiction;
+    // name the damage in the call itself.
+    data.verdict = {
+      ...data.verdict,
+      explanation: "Damage noted — stay out, monitor it",
+    };
+  }
   if (connection.stale && hasData && strategy.plan) {
     data.verdict = {
       ...data.verdict,

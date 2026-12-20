@@ -258,30 +258,61 @@ function handleLapData(state, lapData) {
       ? (car.m_deltaToRaceLeaderMinutesPart ?? 0) * 60 +
         (car.m_deltaToRaceLeaderMSPart ?? 0) / 1000
       : 0;
+  // Gap sanity (rig screenshot 2026-12-21: P6 "-65.236" in lap 2).
+  // Bursty packets can mix leader gaps from different moments, and the
+  // fallback then invents an interval that cannot exist yet. An
+  // interval to the adjacent car is bounded by race progress (the
+  // field starts together; even a spin drops you to cars right behind
+  // you, not to a minute of empty track in lap 2) and, when leader
+  // gaps are present, by consistency with them: the car ahead cannot
+  // be further from the leader than you, and your interval to it
+  // cannot exceed your own gap to the leader. Impossible values
+  // become 0, which the dash renders as an honest dash.
+  const maxPlausibleGap =
+    state.currentLap > 0 ? 25 + state.currentLap * 8 : 120;
+  const saneGap = (gap, otherLeaderGap, direction) => {
+    if (!Number.isFinite(gap) || gap <= 0 || gap > maxPlausibleGap) return 0;
+    const myLeaderGap = leaderGap(me);
+    if (myLeaderGap > 0 && otherLeaderGap > 0) {
+      if (direction === "ahead") {
+        if (otherLeaderGap > myLeaderGap + 1) return 0;
+        if (gap > myLeaderGap + 1) return 0;
+      } else if (otherLeaderGap < myLeaderGap - 1) {
+        return 0;
+      }
+    }
+    return gap;
+  };
   if (carAhead !== -1) {
-    state.gapAhead =
+    const aheadCar = lapData.m_lapData[carAhead];
+    const direct =
       me.m_deltaToCarInFrontMinutesPart * 60 +
       me.m_deltaToCarInFrontMSPart / 1000;
-    if (!(state.gapAhead > 0)) {
-      const interval = leaderGap(me) - leaderGap(lapData.m_lapData[carAhead]);
-      if (interval > 0) state.gapAhead = interval;
-    }
-    state.carAheadLastLapTime =
-      lapData.m_lapData[carAhead].m_lastLapTimeInMS / 1000;
+    state.gapAhead =
+      saneGap(direct, leaderGap(aheadCar), "ahead") ||
+      saneGap(
+        leaderGap(me) - leaderGap(aheadCar),
+        leaderGap(aheadCar),
+        "ahead"
+      );
+    state.carAheadLastLapTime = aheadCar.m_lastLapTimeInMS / 1000;
   } else {
     state.gapAhead = 0;
     state.carAheadLastLapTime = 0;
   }
   if (carBehind !== -1) {
+    const behindCar = lapData.m_lapData[carBehind];
+    const direct =
+      behindCar.m_deltaToCarInFrontMinutesPart * 60 +
+      behindCar.m_deltaToCarInFrontMSPart / 1000;
     state.gapBehind =
-      lapData.m_lapData[carBehind].m_deltaToCarInFrontMinutesPart * 60 +
-      lapData.m_lapData[carBehind].m_deltaToCarInFrontMSPart / 1000;
-    if (!(state.gapBehind > 0)) {
-      const interval = leaderGap(lapData.m_lapData[carBehind]) - leaderGap(me);
-      if (interval > 0) state.gapBehind = interval;
-    }
-    state.carBehindLastLapTime =
-      lapData.m_lapData[carBehind].m_lastLapTimeInMS / 1000;
+      saneGap(direct, leaderGap(behindCar), "behind") ||
+      saneGap(
+        leaderGap(behindCar) - leaderGap(me),
+        leaderGap(behindCar),
+        "behind"
+      );
+    state.carBehindLastLapTime = behindCar.m_lastLapTimeInMS / 1000;
   } else {
     state.gapBehind = 0;
     state.carBehindLastLapTime = 0;

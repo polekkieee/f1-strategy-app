@@ -545,3 +545,20 @@ test("regression: lap 1/18 fresh hards, model says no stops -> mandatory stop pl
   assert.deepEqual(done.violations, []);
   assert.equal(done.plan.lapToBox, 0);
 });
+
+test("damage + no-stop plan gets a consistent explanation", () => {
+  const { plan } = validateRacePlan(
+    {
+      lapToBox: 0,
+      newTires: "Medium",
+      explanation: "no stop needed",
+      confidence: "high",
+    },
+    {
+      ...baseState,
+      numPitStopsTaken: 1,
+      carDamage: ["Front Right Wing: 25"],
+    }
+  );
+  assert.match(plan.explanation, /damage noted/);
+});

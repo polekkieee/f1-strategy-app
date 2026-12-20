@@ -253,6 +253,18 @@ export function validateRacePlan(
         context,
       };
     }
+    // Damage + "no stop needed" reads as a contradiction next to a
+    // DAMAGE RECEIVED trigger reason; name the damage in the call.
+    if (
+      context.hasDamage &&
+      /no stop needed/i.test(String(plan.explanation ?? ""))
+    ) {
+      return {
+        plan: { ...plan, explanation: "damage noted, stay out and monitor" },
+        violations: [],
+        context,
+      };
+    }
     return { plan, violations: [], context };
   }
 
