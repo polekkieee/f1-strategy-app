@@ -5,7 +5,11 @@ import {
   stop as stopTelemetry,
 } from "./telemetryService.js";
 import { initializeWebSocket, broadcast } from "./websocketServer.js";
-import { suggestAiRaceStrategy, isAiConfigured } from "./strategyAI.js";
+import {
+  suggestAiRaceStrategy,
+  isAiConfigured,
+  resolveAiProvider,
+} from "./strategyAI.js";
 import { raceStore } from "./raceStateStore.js";
 
 // Create Express app and HTTP server
@@ -20,7 +24,11 @@ app.use(express.json({ limit: "16kb" })); // Parse JSON bodies (strategy request
 
 // Add basic health check endpoint
 app.get("/health", (req, res) => {
-  res.status(200).json({ status: "ok", timestamp: new Date().toISOString() });
+  res.status(200).json({
+    status: "ok",
+    timestamp: new Date().toISOString(),
+    aiProvider: resolveAiProvider(),
+  });
 });
 
 // Generate strategy endpoint
@@ -40,7 +48,8 @@ app.post("/api/generate-strategy", async (req, res) => {
     return res
       .status(503)
       .json({
-        error: "Strategy AI is not configured (missing OPENAI_API_KEY).",
+        error:
+          "Strategy AI is not configured (set GROQ_API_KEY or OPENAI_API_KEY in backend/.env).",
       });
   }
   if (strategyInFlight) {
@@ -70,9 +79,14 @@ app.post("/api/generate-strategy", async (req, res) => {
       },
     });
   } catch (error) {
-    console.error("Error generating strategy:", error);
+    // Log the message only: provider errors can echo request details.
+    console.error("Error generating strategy:", error?.message ?? error);
     lastStrategyRequest = Date.now() - COOLDOWN_MS + 3000; // allow a retry after 3 s
-    res.status(500).json({ error: "Failed to generate strategy" });
+    const status = [429, 503].includes(error?.status) ? error.status : 500;
+    res.status(status).json({
+      error: status === 500 ? "Failed to generate strategy" : error.message,
+      ...(error?.retryAfterMs ? { retryAfterMs: error.retryAfterMs } : {}),
+    });
   } finally {
     strategyInFlight = false;
   }
