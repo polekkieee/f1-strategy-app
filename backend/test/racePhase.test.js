@@ -104,4 +104,33 @@ describe("racePhase pre-start detection", () => {
     const trigger = engine.observe(racing, { now: 1_002_000 });
     assert.equal(trigger?.key, "sessionStart");
   });
+
+  it("grid burst before any Session packet: unknown family still reads grid", () => {
+    // Rig 2026-12-20: strategy menu sends bursts; LapData arrives while
+    // the family is still unknown. That must not read as NO SESSION.
+    const state = createInitialState();
+    processPacket(state, lapPacket({ m_currentLapNum: 0, m_resultStatus: 1 }));
+    assert.equal(state.sessionProfile.family, "unknown");
+    assert.equal(state.racePhase, "grid");
+    assert.equal(state.gridPosition, 7);
+  });
+
+  it("new sessionUID resets an uncompleted old session on any packet", () => {
+    const state = raceState();
+    processPacket(state, lapPacket({ m_currentLapNum: 12, m_resultStatus: 2 }));
+    assert.equal(state.currentLap, 12);
+    const next = lapPacket({ m_currentLapNum: 0, m_resultStatus: 1 });
+    next.m_header.m_sessionUID = 987654321n;
+    processPacket(state, next);
+    assert.equal(state.currentLap, 0);
+    assert.equal(state.trackName, "");
+    assert.equal(state.racePhase, "grid");
+  });
+
+  it("qualifying garage never reads as a race grid", () => {
+    const state = createInitialState();
+    processPacket(state, createSessionPacket({ m_sessionType: 5 }));
+    processPacket(state, lapPacket({ m_currentLapNum: 0, m_resultStatus: 1 }));
+    assert.equal(state.racePhase, "none");
+  });
 });

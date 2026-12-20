@@ -98,12 +98,19 @@ export function DashView({
 
   // Family blocks: race keeps relative/fuel; qualifying swaps in clock+cut
   // and drops fuel; TT/practice swap in sectors; unknown stays honest-empty.
+  // Exception: a pre-start phase with unknown family is a race grid whose
+  // Session packet has not arrived yet — relative, not sectors.
+  const gridState =
+    (data.racePhase === "grid" ||
+      data.racePhase === "formation" ||
+      data.racePhase === "lights") &&
+    (data.family === "race" || data.family === "unknown");
   const leftPanel =
     data.family === "qualifying" ? (
       <QualiPanel quali={data.quali} compact={compact} />
     ) : data.family === "time-trial" || data.family === "practice" ? (
       <SectorPanel sectors={data.sectors} compact={compact} />
-    ) : data.family === "race" ? (
+    ) : data.family === "race" || gridState ? (
       <RelativePanel relative={data.relative} compact={compact} />
     ) : (
       <SectorPanel sectors={data.sectors} compact={compact} />
@@ -270,6 +277,7 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
       trackTemperature: s.trackTemperature,
       airTemperature: s.airTemperature,
       packetCount: s.packetCount,
+      gamePaused: s.gamePaused,
       isConnected: s.isConnected,
       lastUpdateMs: s.lastUpdateMs,
     }))
@@ -349,12 +357,14 @@ const s = StyleSheet.create({
   colCar: {
     flex: 1.15,
     gap: spacing.md,
+    minHeight: 0,
   },
   colCarCompact: {
     gap: spacing.sm,
   },
   carTyres: {
     flex: 1.35,
+    minHeight: 0,
   },
   portraitScroll: {
     flex: 1,

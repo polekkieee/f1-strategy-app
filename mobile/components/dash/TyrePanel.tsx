@@ -142,16 +142,24 @@ const s = StyleSheet.create({
   },
   grid: {
     flex: 1,
+    minHeight: 0,
     flexDirection: "row",
     flexWrap: "wrap",
     gap: spacing.sm,
+    alignContent: "stretch",
   },
   corner: {
-    // basis + shrink so two corners + gap always fit the panel width
+    // Fixed share of both axes: two corners + gap always fit the panel
+    // width AND height. Without the height share the 2x2 grid's content
+    // height overflowed the panel in compact landscape and the fuel
+    // panel painted over LR/RR (rig screenshot 2026-12-20).
     flexBasis: "48%",
     flexGrow: 1,
     flexShrink: 1,
     minWidth: 0,
+    minHeight: 0,
+    height: "48%",
+    overflow: "hidden",
     borderWidth: 1,
     borderColor: palette.border,
     borderRadius: radii.md,

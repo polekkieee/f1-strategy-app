@@ -42,17 +42,29 @@ export interface ConnectionState {
 }
 
 export const STALE_AFTER_MS = 3000;
+/**
+ * Pre-start the game sends packets in bursts (strategy menu, pausing)
+ * with multi-second silences between them, and nothing on a stationary
+ * grid changes anyway. A 3s threshold flickers LIVE/STALE there, so
+ * pre-start gets a long grace; racing keeps the fast honest stale.
+ */
+export const PRESTART_STALE_AFTER_MS = 30000;
 
 export function buildConnection(
   isConnected: boolean,
   lastUpdateMs: number,
-  now: number
+  now: number,
+  opts: { preStart?: boolean; gamePaused?: boolean } = {}
 ): ConnectionState {
   const hasData = lastUpdateMs > 0;
   const ageSeconds = hasData
     ? Math.max(0, Math.floor((now - lastUpdateMs) / 1000))
     : null;
-  const stale = !isConnected || !hasData || now - lastUpdateMs > STALE_AFTER_MS;
+  const threshold = opts.preStart ? PRESTART_STALE_AFTER_MS : STALE_AFTER_MS;
+  const stale =
+    !isConnected ||
+    !hasData ||
+    (!opts.gamePaused && now - lastUpdateMs > threshold);
   if (!isConnected) {
     return {
       kind: "disconnected",
@@ -80,7 +92,13 @@ export function buildConnection(
       ageSeconds,
     };
   }
-  return { kind: "live", label: "LIVE", hasData, stale, ageSeconds };
+  return {
+    kind: "live",
+    label: opts.gamePaused ? "PAUSED" : "LIVE",
+    hasData,
+    stale,
+    ageSeconds,
+  };
 }
 
 export type VerdictState = "none" | "stay" | "box" | "urgent" | "outdated";
@@ -402,17 +420,25 @@ export function buildTyres(
       innerTemp: race.tyreInnerTempRR,
     },
   ];
+  const compound = race.visualTyreCompound || race.tireCompound;
+  // A burst of packets before CarStatus/CarTelemetry arrive leaves all
+  // tyre values at 0 with no compound: that is "unknown", not a
+  // measurement of 0%/0°. Fresh tyres still show 0% once a compound
+  // (or any real temperature/wear) proves the data is there.
+  const tyreData =
+    hasData &&
+    (!!compound ||
+      raw.some((c) => c.wear > 0 || c.surfaceTemp > 0 || c.innerTemp > 0));
   const worstWear = Math.max(...raw.map((c) => c.wear || 0));
   let worstMarked = false;
   const corners: TyreCorner[] = raw.map((c) => {
-    const isWorst = hasData && !worstMarked && (c.wear || 0) === worstWear;
+    const isWorst = tyreData && !worstMarked && (c.wear || 0) === worstWear;
     if (isWorst) worstMarked = true;
     return { ...c, isWorst };
   });
-  const compound = race.visualTyreCompound || race.tireCompound;
   return {
-    compound: hasData ? compound : "",
-    ageDisplay: hasData
+    compound: tyreData ? compound : "",
+    ageDisplay: tyreData
       ? formatTyreAgeDisplay(
           race.tireAgeLaps,
           compound,
@@ -422,7 +448,7 @@ export function buildTyres(
       : "—",
     corners,
     worst: corners.find((c) => c.isWorst) ?? corners[0],
-    hasData,
+    hasData: tyreData,
   };
 }
 
@@ -885,7 +911,11 @@ export function buildDashData(
   showActualCompound: boolean,
   now: number
 ): DashData {
-  const connection = buildConnection(race.isConnected, race.lastUpdateMs, now);
+  const preStart = isPreStart(race.racePhase);
+  const connection = buildConnection(race.isConnected, race.lastUpdateMs, now, {
+    preStart,
+    gamePaused: race.gamePaused,
+  });
   const { hasData } = connection;
 
   const nextRain = (race.weatherForecast ?? []).find(
@@ -893,17 +923,22 @@ export function buildDashData(
   );
 
   const family = race.sessionProfile?.family ?? "unknown";
-  return {
+  // On the grid the Session packet may not have arrived yet (bursty
+  // packets in the strategy menu), leaving family "unknown" while the
+  // phase already proves a race grid. The grid state wins over the
+  // honest-empty unknown state; a known non-race family never does.
+  const gridState = preStart && (family === "race" || family === "unknown");
+  const data: DashData = {
     family,
     racePhase: race.racePhase ?? "waiting",
-    prompts: promptsForFamily(family),
+    prompts: promptsForFamily(gridState ? "race" : family),
     quali: buildQuali(race, hasData),
     sectors: buildSectors(race, hasData),
     connection,
     trackText: hasData && race.trackName ? race.trackName : "—",
     sessionText: hasData && race.sessionType ? race.sessionType : "—",
     lapText:
-      family === "race" && hasData && isPreStart(race.racePhase)
+      gridState && hasData
         ? race.racePhase === "formation"
           ? "FORMATION LAP"
           : race.racePhase === "lights"
@@ -925,11 +960,15 @@ export function buildDashData(
     isCompleted: race.sessionStatus?.toLowerCase() === "completed",
     safetyCarActive: getSafetyCarType(race.safetyCarStatus) !== null,
     verdict:
-      family === "race" &&
-      hasData &&
-      isPreStart(race.racePhase) &&
-      !strategy.plan
-        ? buildPreStartVerdict(race, strategy, now)
+      gridState && hasData && !strategy.plan
+        ? {
+            ...buildPreStartVerdict(race, strategy, now),
+            // No session packet yet = no AI mode/track to plan with;
+            // hide GENERATE until the session identifies itself.
+            ...(family === "unknown"
+              ? { showGenerate: false, generateDisabled: true }
+              : {}),
+          }
         : family === "race"
           ? buildVerdict(
               strategy,
@@ -952,6 +991,17 @@ export function buildDashData(
     fuelErs: buildFuelErs(race.fuelRemainingLaps, race.ersStorage, hasData),
     alerts: hasData ? buildAlerts(race) : [],
   };
+  // Stale must reach the verdict, not just the pill: a plan computed
+  // from old data is labelled as last-known with its age (the whole
+  // main area is also dimmed in DashView).
+  if (connection.stale && hasData && strategy.plan) {
+    data.verdict = {
+      ...data.verdict,
+      outdated: true,
+      metaText: `STALE ${connection.ageSeconds ?? "?"}s · last known plan`,
+    };
+  }
+  return data;
 }
 
 /** Layout tier from window size: portrait stack vs landscape, compact height. */

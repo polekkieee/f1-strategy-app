@@ -100,4 +100,18 @@ describe("TyrePanelView presentation", () => {
     assert.ok(!texts.some((t) => t.endsWith("%")), "no invented wear");
     assert.ok(!texts.some((t) => t.endsWith("°C")), "no invented temps");
   });
+
+  it("corners take a fixed height share so fuel can never overlap them", () => {
+    // Compact height budget: 2 rows at 48% + gap fit the panel; without
+    // the height share the grid overflowed and fuel painted over LR/RR.
+    const node = TyrePanelView({
+      tyres: buildTyres(race(), true, true),
+      compact: true,
+    });
+    const styles = styleObjects(collectNodes(node));
+    const corners = styles.filter((s) => s.height === "48%");
+    assert.equal(corners.length, 4);
+    assert.ok(corners.every((s) => s.overflow === "hidden"));
+    assert.ok(styles.some((s) => s.overflow === "hidden" && s.minHeight === 0));
+  });
 });

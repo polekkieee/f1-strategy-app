@@ -98,6 +98,7 @@ function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
     trackTemperature: 32,
     airTemperature: 25,
     packetCount: 10,
+    gamePaused: false,
     isConnected: true,
     lastUpdateMs: NOW,
     ...overrides,
@@ -124,6 +125,71 @@ describe("dash mapper: connection", () => {
     assert.equal(buildConnection(true, NOW - 1000, NOW).kind, "live");
     assert.equal(buildConnection(true, NOW - 3001, NOW).stale, true);
     assert.equal(buildConnection(false, NOW, NOW).stale, true);
+  });
+
+  it("pre-start bursts do not flicker stale after 3s, racing does", () => {
+    // Rig 2026-12-20: grid menu packets arrive in bursts; a 10s gap
+    // pre-start is normal, mid-race it is stale.
+    const grid = buildConnection(true, NOW - 10_000, NOW, { preStart: true });
+    assert.equal(grid.kind, "live");
+    assert.equal(grid.stale, false);
+    assert.equal(buildConnection(true, NOW - 10_000, NOW).kind, "stale");
+    assert.equal(
+      buildConnection(true, NOW - 31_000, NOW, { preStart: true }).kind,
+      "stale"
+    );
+  });
+
+  it("a paused game reads PAUSED, not stale", () => {
+    const paused = buildConnection(true, NOW - 60_000, NOW, {
+      gamePaused: true,
+    });
+    assert.equal(paused.label, "PAUSED");
+    assert.equal(paused.stale, false);
+  });
+
+  it("grid with unknown family shows GRID, not NO SESSION, tyres unknown", () => {
+    const data = buildDashData(
+      race({
+        sessionProfile: profileForFamily("unknown"),
+        sessionType: "",
+        trackName: "",
+        racePhase: "grid",
+        currentLap: 0,
+        totalLaps: 0,
+        gridPosition: 7,
+        playerPosition: 7,
+        resultStatus: 1,
+        lightsOut: false,
+        visualTyreCompound: "",
+        tireCompound: "",
+        actualTyreCompound: "",
+        tireWearLF: 0,
+        tireWearRF: 0,
+        tireWearLR: 0,
+        tireWearRR: 0,
+        tyreSurfaceTempLF: 0,
+        tyreSurfaceTempRF: 0,
+        tyreSurfaceTempLR: 0,
+        tyreSurfaceTempRR: 0,
+        tyreInnerTempLF: 0,
+        tyreInnerTempRF: 0,
+        tyreInnerTempLR: 0,
+        tyreInnerTempRR: 0,
+        tireAgeLaps: 0,
+        lastUpdateMs: NOW - 10_000,
+      }),
+      { plan: null, status: "idle", error: null, cooldownUntil: 0 },
+      false,
+      NOW
+    );
+    assert.equal(data.verdict.headline, "GRID P7");
+    assert.equal(data.lapText, "ON THE GRID");
+    assert.equal(data.connection.kind, "live");
+    assert.equal(data.tyres.hasData, false);
+    assert.equal(data.tyres.ageDisplay, "—");
+    assert.equal(data.verdict.showGenerate, false);
+    assert.ok(data.prompts.length > 0);
   });
 });
 

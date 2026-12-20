@@ -94,6 +94,7 @@ function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
     trackTemperature: 32,
     airTemperature: 25,
     packetCount: 10,
+    gamePaused: false,
     isConnected: true,
     lastUpdateMs: NOW,
     ...overrides,
@@ -218,7 +219,7 @@ describe("dash per session family", () => {
     });
     assert.match(
       buildPromptMessage("TRAFFIC", input, null, true),
-      /Track is clear/
+      /track clear/
     );
     assert.match(
       buildPromptMessage("TYRES_LEFT", input, null, true),
@@ -265,7 +266,7 @@ describe("dash per session family", () => {
       explanation: "cut is safe",
       confidence: "high",
     });
-    assert.match(stale, /already out — flying lap/);
+    assert.match(stale, /Already out, flying lap/);
     assert.ok(!/STAY IN/.test(stale));
 
     const invalid = buildPromptMessage(

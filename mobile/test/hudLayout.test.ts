@@ -91,6 +91,7 @@ function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
     trackTemperature: 32,
     airTemperature: 25,
     packetCount: 10,
+    gamePaused: false,
     isConnected: true,
     lastUpdateMs: NOW,
     ...overrides,

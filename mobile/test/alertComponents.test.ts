@@ -135,4 +135,15 @@ describe("Dash banner lane (penalties / safety car / pitting)", () => {
     assert.equal(bannerLaneHeight({ compact: false, portrait: false }), 44);
     assert.equal(bannerLaneHeight({ compact: false, portrait: true }), 52);
   });
+
+  it("radio banner text is glanceable size, not shrunk small print", async () => {
+    const { BannerLaneView } = await import("../components/dash/AlertOverlay");
+    const node = BannerLaneView({
+      alerts: [],
+      radioBanner: '📻 "Box now: P6, train of 3."',
+      compact: true,
+    });
+    const nodes = collectNodes(node);
+    assert.ok(hasStyleProperty(nodes, "fontSize", 17));
+  });
 });

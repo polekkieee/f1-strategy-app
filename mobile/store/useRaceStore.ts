@@ -132,6 +132,7 @@ export interface RaceState {
   trackTemperature: number | null;
   airTemperature: number | null;
   packetCount: number;
+  gamePaused: boolean;
 }
 
 export type RacePhase =
@@ -213,6 +214,7 @@ const initialState: RaceState = {
   trackTemperature: null,
   airTemperature: null,
   packetCount: 0,
+  gamePaused: false,
 };
 
 interface RaceStore extends RaceState {

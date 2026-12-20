@@ -140,7 +140,7 @@ export function BannerLaneView({
             style={[s.text, s.radioText]}
             numberOfLines={portrait ? 2 : 1}
             adjustsFontSizeToFit
-            minimumFontScale={0.8}
+            minimumFontScale={0.9}
           >
             {radio}
           </Text>
@@ -193,8 +193,8 @@ const s = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     color: palette.text,
-    fontSize: 14,
-    lineHeight: 17,
+    fontSize: 17,
+    lineHeight: 20,
     fontWeight: "900",
     letterSpacing: 0.8,
     ...tabularNums,

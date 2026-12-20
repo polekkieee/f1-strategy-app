@@ -250,10 +250,22 @@ function handleLapData(state, lapData) {
   const carAhead = state.carAheadIndex ?? -1;
   const carBehind = state.carBehindIndex ?? -1;
 
+  // Interval fallback: early laps / bursty grid packets can carry a 0
+  // delta-to-car-in-front while delta-to-leader already differs; the
+  // difference of leader gaps is the same interval.
+  const leaderGap = (car) =>
+    car
+      ? (car.m_deltaToRaceLeaderMinutesPart ?? 0) * 60 +
+        (car.m_deltaToRaceLeaderMSPart ?? 0) / 1000
+      : 0;
   if (carAhead !== -1) {
     state.gapAhead =
       me.m_deltaToCarInFrontMinutesPart * 60 +
       me.m_deltaToCarInFrontMSPart / 1000;
+    if (!(state.gapAhead > 0)) {
+      const interval = leaderGap(me) - leaderGap(lapData.m_lapData[carAhead]);
+      if (interval > 0) state.gapAhead = interval;
+    }
     state.carAheadLastLapTime =
       lapData.m_lapData[carAhead].m_lastLapTimeInMS / 1000;
   } else {
@@ -264,6 +276,10 @@ function handleLapData(state, lapData) {
     state.gapBehind =
       lapData.m_lapData[carBehind].m_deltaToCarInFrontMinutesPart * 60 +
       lapData.m_lapData[carBehind].m_deltaToCarInFrontMSPart / 1000;
+    if (!(state.gapBehind > 0)) {
+      const interval = leaderGap(lapData.m_lapData[carBehind]) - leaderGap(me);
+      if (interval > 0) state.gapBehind = interval;
+    }
     state.carBehindLastLapTime =
       lapData.m_lapData[carBehind].m_lastLapTimeInMS / 1000;
   } else {
@@ -507,18 +523,18 @@ export function processPacket(state, packet) {
 }
 
 function dispatchPacket(state, packet) {
-  // Same guard for non-session packets arriving first in a new session:
-  // retained end-of-session state must not leak into live driving.
+  // A new sessionUID is a new session, whichever packet arrives first
+  // and whether or not the old session completed: quitting to the menu
+  // and starting a new race must not leak the old session's plan,
+  // relative or sectors into the new grid (rig finding 2026-12-20).
   const uid = packetSessionUID(packet);
-  if (
-    uid &&
-    state.sessionUID &&
-    uid !== state.sessionUID &&
-    state.sessionStatus === "completed"
-  ) {
+  if (uid && state.sessionUID && uid !== state.sessionUID) {
     resetState(state);
     state.sessionUID = uid;
   }
+  // m_gamePaused (network games per spec; harmless when always 0):
+  // a paused game is not a disconnect.
+  state.gamePaused = packet.m_header?.m_gamePaused === 1;
   switch (packet.m_header.m_packetId) {
     case PACKET_IDS.SESSION:
       handleSession(state, packet);
