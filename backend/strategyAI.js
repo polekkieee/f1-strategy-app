@@ -4,6 +4,14 @@ import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import dotenv from "dotenv";
 import { computeQualiCut } from "./sessionProfile.js";
+import {
+  deriveRaceContext,
+  STRATEGY_GUARDRAIL_CONFIG,
+  validateQualiAdvice,
+  validateRacePlan,
+} from "./strategyGuardrails.js";
+
+export { STRATEGY_GUARDRAIL_CONFIG };
 
 dotenv.config();
 
@@ -113,6 +121,11 @@ Rules:
 - lapToBox is an absolute lap number between the current lap and the final lap. Use 0 if no further stop is needed.
 - newTires must be a compound that appears under "Available tyre sets" (if the list is unknown, any compound).
 - Fuel margin is a surplus (+) or deficit (-) in laps versus race distance, NOT fuel remaining.
+- A short race (sprint) has NO mandatory stop: advise a stop only for damage or a real rain crossover, never for tyre life alone.
+- Rain percentages are probabilities, not certainties. Only treat rain as coming when the context says a crossover is likely, and never stop for rain that arrives after the estimated finish.
+- A slick compound (Soft/Medium/Hard) is never the answer to rain; rain means Inter/Wet or staying out.
+- Do not stop immediately on fresh tyres without another reason; a planned future stop is fine.
+- Weigh the assumed pit loss against the laps remaining: a stop that cannot be earned back is wrong.
 - explanation: at most 8 words (e.g. "undercut ahead", "rain in 5 min").
 - confidence: low when data is sparse (few laps completed), high when the data clearly supports the call.`;
 
@@ -231,8 +244,26 @@ const formatRival = (gap, visualCompound, actualCompound, age, lastLap) =>
     ? `${fmt(gap)}s away, ${formatCompound(visualCompound, actualCompound)} tyres ${age} laps old, last lap ${fmt(lastLap, 3)}s`
     : "none";
 
+const formatAlignedForecast = (context) =>
+  context.forecast.length
+    ? context.forecast
+        .slice(0, 6)
+        .map(
+          (f) =>
+            `+${f.offsetMinutes}min ${f.weather} (${f.rainPercentage ?? "?"}% rain chance${
+              f.beforeFinish === null
+                ? ""
+                : f.beforeFinish
+                  ? ", before finish"
+                  : ", AFTER estimated finish"
+            })`
+        )
+        .join("; ")
+    : "none available";
+
 function buildPrompt(s) {
-  const lapsRemaining = s.totalLaps > 0 ? s.totalLaps - s.currentLap : null;
+  const context = deriveRaceContext(s);
+  const lapsRemaining = context.lapsRemaining;
   const recent = (s.lapTimeHistory ?? [])
     .filter((t) => t > 0)
     .slice(-8)
@@ -240,8 +271,18 @@ function buildPrompt(s) {
   const margin = s.fuelRemainingLaps;
 
   return `
-Session: ${s.sessionType} at ${s.trackName}
-Lap ${s.currentLap} of ${s.totalLaps || "?"}${lapsRemaining !== null ? ` (${lapsRemaining} remaining)` : ""}
+Session: ${s.sessionType} at ${s.trackName} (family: ${context.family})
+Race format: ${
+    context.isShortRace
+      ? "short race / sprint (heuristic from total laps; no mandatory stop)"
+      : "standard race"
+  }
+Lap ${s.currentLap} of ${s.totalLaps || "?"}${lapsRemaining !== null ? ` (${lapsRemaining} remaining)` : ""}${
+    context.estimatedMinutesRemaining !== null
+      ? `, estimated ${fmt(context.estimatedMinutesRemaining, 1)} minutes to the finish`
+      : ""
+  }
+Assumed pit loss: ~${context.assumedPitLossSeconds}s (assumption, not measured)
 Position: P${s.playerPosition}
 Pit status: ${s.pitStatus || "none"}, stops made: ${s.numPitStopsTaken}
 Game's own suggested pit lap (a hint only): ${s.pitStopWindowIdealLap > 0 ? s.pitStopWindowIdealLap : "none"}
@@ -252,26 +293,41 @@ Car behind: ${formatRival(s.gapBehind, s.carBehindVisualTyreCompound, s.carBehin
 Last lap: ${fmt(s.lastLapTime, 3)}s | Best lap: ${fmt(s.bestLapTime, 3)}s
 Recent laps (oldest to newest): ${recent.length ? recent.join(", ") : "none yet"}
 
-Current tyres: ${formatCompound(s.visualTyreCompound, s.actualTyreCompound)}, ${s.tireAgeLaps} laps old
-Tyre wear (% worn): FL ${s.tireWearLF}, FR ${s.tireWearRF}, RL ${s.tireWearLR}, RR ${s.tireWearRR}
+Current tyres: ${formatCompound(s.visualTyreCompound, s.actualTyreCompound)}, ${s.tireAgeLaps} laps old${context.tyresFresh ? " (fresh)" : ""}
+Tyre wear (% worn): FL ${s.tireWearLF}, FR ${s.tireWearRF}, RL ${s.tireWearLR}, RR ${s.tireWearRR}${
+    context.paceDropSecondsPerLap !== null
+      ? `; pace drop vs best lap: ${fmt(context.paceDropSecondsPerLap, 2)}s/lap`
+      : ""
+  }
 Available tyre sets: ${formatTyreSets(s.availableTires)}
 Fuel margin: ${margin >= 0 ? "+" : ""}${fmt(margin)} laps (positive = surplus, negative = will run short)
 ERS: ${fmt(Math.min(100, (s.ersStorage / ERS_MAX_JOULES) * 100), 0)}% charged
 Damage: ${s.carDamage?.length ? s.carDamage.join(", ") : "none"}
 
 Weather now: ${s.weather} (forecast accuracy: ${s.forecastAccuracy || "unknown"})
-Forecast: ${formatForecast(s.weatherForecast)}
+Forecast aligned to remaining race time: ${formatAlignedForecast(context)}
+Rain crossover likely before finish: ${context.rainCrossoverLikely ? "yes" : "no"}${
+    context.maxRainChanceBeforeFinish !== null
+      ? ` (max ${context.maxRainChanceBeforeFinish}% chance before finish)`
+      : ""
+  }
 Safety car: ${s.safetyCarStatus || "unknown"}
 Penalties: ${s.totalPenaltySeconds}s added; ${s.playerPenalties?.length ? s.playerPenalties.join(", ") : "none pending"}
 `.trim();
 }
 
+// Post-validation: a plan that breaks a hard guardrail (see
+// strategyGuardrails.js) is replaced by a deterministic stay-out fallback
+// and never shown. Violations are logged by code only, no prompt/state.
 function sanitize(plan, s) {
   if (!plan) throw new Error("AI returned no plan");
-  if (plan.lapToBox === 0) return plan;
-  const min = s.currentLap;
-  const max = s.totalLaps > 0 ? s.totalLaps : plan.lapToBox;
-  return { ...plan, lapToBox: Math.min(Math.max(plan.lapToBox, min), max) };
+  const { plan: validated, violations } = validateRacePlan(plan, s);
+  if (violations.length > 0) {
+    console.warn(
+      `Strategy AI plan rejected by guardrails: ${violations.join(", ")}`
+    );
+  }
+  return validated;
 }
 
 const STRATEGY_JSON_SCHEMA = {
@@ -454,7 +510,16 @@ export async function suggestAiAdvice(state, deps = {}) {
               })
             ).output_parsed
           );
-    return { kind: "quali", advice };
+    const { advice: validated, violations } = validateQualiAdvice(
+      advice,
+      state
+    );
+    if (violations.length > 0) {
+      console.warn(
+        `Quali AI advice rejected by guardrails: ${violations.join(", ")}`
+      );
+    }
+    return { kind: "quali", advice: validated };
   } catch (error) {
     throw mapProviderError(error, provider);
   }

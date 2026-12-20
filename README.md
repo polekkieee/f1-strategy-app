@@ -39,3 +39,17 @@ moves past your time). Triggers are edge-detected in the backend with
 per-trigger cooldowns, a 45s global minimum interval and a budget of max 10
 AI calls per session; manual GENERATE always wins. Every trigger can be
 switched off in the app settings (AI TRIGGERS).
+
+## AI guardrails
+
+The model advises, deterministic code decides what is plausible. Every AI
+plan is validated in `backend/strategyGuardrails.js` before it is shown: no
+stop in a sprint/short race without damage or a real rain crossover, no
+slick as a rain answer, no wet tyre for rain that arrives after the
+estimated finish or below the crossover probability threshold, no immediate
+stop on fresh tyres without another reason, and the compound must be in the
+available sets. A rejected plan is replaced by a stay-out fallback and never
+shown. The prompt context carries the same facts (sprint heuristic, laps and
+estimated minutes remaining, forecast aligned to the finish, assumed pit
+loss labelled as an assumption). All thresholds live in
+`STRATEGY_GUARDRAIL_CONFIG` in that file.
