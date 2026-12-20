@@ -3,7 +3,15 @@ import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import dotenv from "dotenv";
-import { computeQualiCut } from "./sessionProfile.js";
+import {
+  deriveQualiContext,
+  deriveRaceContext,
+  STRATEGY_GUARDRAIL_CONFIG,
+  validateQualiAdvice,
+  validateRacePlan,
+} from "./strategyGuardrails.js";
+
+export { STRATEGY_GUARDRAIL_CONFIG };
 
 dotenv.config();
 
@@ -113,12 +121,30 @@ Rules:
 - lapToBox is an absolute lap number between the current lap and the final lap. Use 0 if no further stop is needed.
 - newTires must be a compound that appears under "Available tyre sets" (if the list is unknown, any compound).
 - Fuel margin is a surplus (+) or deficit (-) in laps versus race distance, NOT fuel remaining.
+- A short race (sprint) has NO mandatory stop: advise a stop only for damage or a real rain crossover, never for tyre life alone.
+- Rain percentages are probabilities, not certainties. Only treat rain as coming when the context says a crossover is likely, and never stop for rain that arrives after the estimated finish.
+- A slick compound (Soft/Medium/Hard) is never the answer to rain; rain means Inter/Wet or staying out.
+- Do not stop immediately on fresh tyres without another reason; a planned future stop is fine.
+- Weigh the assumed pit loss against the laps remaining: a stop that cannot be earned back is wrong.
 - explanation: at most 8 words (e.g. "undercut ahead", "rain in 5 min").
 - confidence: low when data is sparse (few laps completed), high when the data clearly supports the call.`;
 
 // --- Qualifying run-plan -------------------------------------------------
 export const SuggestQualiAdviceOutput = z.object({
-  action: z.enum(["OUT_NOW", "WAIT", "FINAL_RUN", "STAY_IN"]),
+  // Garage actions (OUT_NOW/WAIT/FINAL_RUN/STAY_IN) only fit in the
+  // garage; on track the call is about the current run (PUSH/PREP/
+  // COOL_TYRES/ABORT_RUN/BOX_THIS_LAP). Guardrails enforce the fit.
+  action: z.enum([
+    "OUT_NOW",
+    "WAIT",
+    "FINAL_RUN",
+    "STAY_IN",
+    "PUSH",
+    "PREP",
+    "COOL_TYRES",
+    "ABORT_RUN",
+    "BOX_THIS_LAP",
+  ]),
   inMinutes: z.number().int().min(0).max(60), // 0 = now / not applicable
   compound: z.enum(["Soft", "Medium", "Hard", "Inter", "Wet", "Current"]),
   explanation: z.string(),
@@ -127,7 +153,8 @@ export const SuggestQualiAdviceOutput = z.object({
 
 const QUALI_SYSTEM_PROMPT = `You are a world-class Formula 1 race engineer calling qualifying run timing for a driver in a racing game.
 Rules:
-- action OUT_NOW = leave the garage now; WAIT = stay in and go in inMinutes; FINAL_RUN = this is the last run that fits, go now or in inMinutes; STAY_IN = no more runs needed or possible.
+- The context states where the driver is and which actions are allowed there. Choose ONLY an allowed action: garage actions (OUT_NOW = leave now; WAIT = go in inMinutes; FINAL_RUN = last run that fits; STAY_IN = no more runs) are nonsense on track, and track actions (PUSH = flying lap, go; PREP = out lap, prepare tyres/gap; COOL_TYRES = cool down between runs; ABORT_RUN = abandon this lap; BOX_THIS_LAP = come in) are nonsense in the garage.
+- Never advise PUSH on a lap that is already invalid; abort or cool instead.
 - Base the call on session time left, the elimination cut margin, traffic (cars on flying laps), tyre sets left and rain timing. Never invent a cut time when it is unknown.
 - A flying lap needs an out lap plus the timed lap; if time left cannot fit that, say STAY_IN or FINAL_RUN honestly.
 - explanation: at most 8 words (e.g. "track clear, rain in 6").
@@ -138,7 +165,17 @@ const QUALI_JSON_SCHEMA = {
   properties: {
     action: {
       type: "string",
-      enum: ["OUT_NOW", "WAIT", "FINAL_RUN", "STAY_IN"],
+      enum: [
+        "OUT_NOW",
+        "WAIT",
+        "FINAL_RUN",
+        "STAY_IN",
+        "PUSH",
+        "PREP",
+        "COOL_TYRES",
+        "ABORT_RUN",
+        "BOX_THIS_LAP",
+      ],
     },
     inMinutes: { type: "integer" },
     compound: {
@@ -153,7 +190,8 @@ const QUALI_JSON_SCHEMA = {
 };
 
 function buildQualiPrompt(s) {
-  const cut = computeQualiCut(s);
+  const context = deriveQualiContext(s);
+  const cut = context.cut;
   const setsByCompound = {};
   for (const t of s.availableTires ?? []) {
     const name = t.visualCompound || t.actualCompound || "?";
@@ -162,14 +200,6 @@ function buildQualiPrompt(s) {
   const setsText = Object.entries(setsByCompound)
     .map(([name, count]) => `${count}x ${name}`)
     .join(", ");
-  const driverStatus =
-    {
-      0: "in garage",
-      1: "flying lap",
-      2: "in lap",
-      3: "out lap",
-      4: "on track",
-    }[s.driverStatus] ?? "unknown";
   return `
 Session: ${s.sessionType} at ${s.trackName}
 Time left: ${s.sessionTimeLeft > 0 ? `${Math.floor(s.sessionTimeLeft / 60)}m ${s.sessionTimeLeft % 60}s` : "unknown"}
@@ -184,7 +214,17 @@ Elimination cut: ${
         }`
       : "none or not enough times set yet"
   }
-Driver status: ${driverStatus}; cars on flying laps: ${s.carsOnFlyingLap ?? 0}
+Driver location: ${context.location}; lap type: ${context.lapType}${
+    context.inPitLane && context.location === "track" ? " (in pit lane)" : ""
+  }; current lap: ${
+    context.currentLapValid === null
+      ? "validity unknown"
+      : context.currentLapValid
+        ? "valid"
+        : "INVALID"
+  }${context.sector ? `; sector ${context.sector}` : ""}
+Allowed actions here: ${context.allowedActions.join(", ")}
+Cars on flying laps: ${context.carsOnFlyingLap ?? "unknown"}
 Current tyres: ${formatCompound(s.visualTyreCompound, s.actualTyreCompound)}, ${s.tireAgeLaps} laps old
 Tyre sets left: ${setsText || "unknown"}
 Weather now: ${s.weather} (forecast accuracy: ${s.forecastAccuracy || "unknown"})
@@ -231,8 +271,26 @@ const formatRival = (gap, visualCompound, actualCompound, age, lastLap) =>
     ? `${fmt(gap)}s away, ${formatCompound(visualCompound, actualCompound)} tyres ${age} laps old, last lap ${fmt(lastLap, 3)}s`
     : "none";
 
+const formatAlignedForecast = (context) =>
+  context.forecast.length
+    ? context.forecast
+        .slice(0, 6)
+        .map(
+          (f) =>
+            `+${f.offsetMinutes}min ${f.weather} (${f.rainPercentage ?? "?"}% rain chance${
+              f.beforeFinish === null
+                ? ""
+                : f.beforeFinish
+                  ? ", before finish"
+                  : ", AFTER estimated finish"
+            })`
+        )
+        .join("; ")
+    : "none available";
+
 function buildPrompt(s) {
-  const lapsRemaining = s.totalLaps > 0 ? s.totalLaps - s.currentLap : null;
+  const context = deriveRaceContext(s);
+  const lapsRemaining = context.lapsRemaining;
   const recent = (s.lapTimeHistory ?? [])
     .filter((t) => t > 0)
     .slice(-8)
@@ -240,8 +298,18 @@ function buildPrompt(s) {
   const margin = s.fuelRemainingLaps;
 
   return `
-Session: ${s.sessionType} at ${s.trackName}
-Lap ${s.currentLap} of ${s.totalLaps || "?"}${lapsRemaining !== null ? ` (${lapsRemaining} remaining)` : ""}
+Session: ${s.sessionType} at ${s.trackName} (family: ${context.family})
+Race format: ${
+    context.isShortRace
+      ? "short race / sprint (heuristic from total laps; no mandatory stop)"
+      : "standard race"
+  }
+Lap ${s.currentLap} of ${s.totalLaps || "?"}${lapsRemaining !== null ? ` (${lapsRemaining} remaining)` : ""}${
+    context.estimatedMinutesRemaining !== null
+      ? `, estimated ${fmt(context.estimatedMinutesRemaining, 1)} minutes to the finish`
+      : ""
+  }
+Assumed pit loss: ~${context.assumedPitLossSeconds}s (assumption, not measured)
 Position: P${s.playerPosition}
 Pit status: ${s.pitStatus || "none"}, stops made: ${s.numPitStopsTaken}
 Game's own suggested pit lap (a hint only): ${s.pitStopWindowIdealLap > 0 ? s.pitStopWindowIdealLap : "none"}
@@ -252,26 +320,41 @@ Car behind: ${formatRival(s.gapBehind, s.carBehindVisualTyreCompound, s.carBehin
 Last lap: ${fmt(s.lastLapTime, 3)}s | Best lap: ${fmt(s.bestLapTime, 3)}s
 Recent laps (oldest to newest): ${recent.length ? recent.join(", ") : "none yet"}
 
-Current tyres: ${formatCompound(s.visualTyreCompound, s.actualTyreCompound)}, ${s.tireAgeLaps} laps old
-Tyre wear (% worn): FL ${s.tireWearLF}, FR ${s.tireWearRF}, RL ${s.tireWearLR}, RR ${s.tireWearRR}
+Current tyres: ${formatCompound(s.visualTyreCompound, s.actualTyreCompound)}, ${s.tireAgeLaps} laps old${context.tyresFresh ? " (fresh)" : ""}
+Tyre wear (% worn): FL ${s.tireWearLF}, FR ${s.tireWearRF}, RL ${s.tireWearLR}, RR ${s.tireWearRR}${
+    context.paceDropSecondsPerLap !== null
+      ? `; pace drop vs best lap: ${fmt(context.paceDropSecondsPerLap, 2)}s/lap`
+      : ""
+  }
 Available tyre sets: ${formatTyreSets(s.availableTires)}
 Fuel margin: ${margin >= 0 ? "+" : ""}${fmt(margin)} laps (positive = surplus, negative = will run short)
 ERS: ${fmt(Math.min(100, (s.ersStorage / ERS_MAX_JOULES) * 100), 0)}% charged
 Damage: ${s.carDamage?.length ? s.carDamage.join(", ") : "none"}
 
 Weather now: ${s.weather} (forecast accuracy: ${s.forecastAccuracy || "unknown"})
-Forecast: ${formatForecast(s.weatherForecast)}
+Forecast aligned to remaining race time: ${formatAlignedForecast(context)}
+Rain crossover likely before finish: ${context.rainCrossoverLikely ? "yes" : "no"}${
+    context.maxRainChanceBeforeFinish !== null
+      ? ` (max ${context.maxRainChanceBeforeFinish}% chance before finish)`
+      : ""
+  }
 Safety car: ${s.safetyCarStatus || "unknown"}
 Penalties: ${s.totalPenaltySeconds}s added; ${s.playerPenalties?.length ? s.playerPenalties.join(", ") : "none pending"}
 `.trim();
 }
 
+// Post-validation: a plan that breaks a hard guardrail (see
+// strategyGuardrails.js) is replaced by a deterministic stay-out fallback
+// and never shown. Violations are logged by code only, no prompt/state.
 function sanitize(plan, s) {
   if (!plan) throw new Error("AI returned no plan");
-  if (plan.lapToBox === 0) return plan;
-  const min = s.currentLap;
-  const max = s.totalLaps > 0 ? s.totalLaps : plan.lapToBox;
-  return { ...plan, lapToBox: Math.min(Math.max(plan.lapToBox, min), max) };
+  const { plan: validated, violations } = validateRacePlan(plan, s);
+  if (violations.length > 0) {
+    console.warn(
+      `Strategy AI plan rejected by guardrails: ${violations.join(", ")}`
+    );
+  }
+  return validated;
 }
 
 const STRATEGY_JSON_SCHEMA = {
@@ -454,7 +537,16 @@ export async function suggestAiAdvice(state, deps = {}) {
               })
             ).output_parsed
           );
-    return { kind: "quali", advice };
+    const { advice: validated, violations } = validateQualiAdvice(
+      advice,
+      state
+    );
+    if (violations.length > 0) {
+      console.warn(
+        `Quali AI advice rejected by guardrails: ${violations.join(", ")}`
+      );
+    }
+    return { kind: "quali", advice: validated };
   } catch (error) {
     throw mapProviderError(error, provider);
   }

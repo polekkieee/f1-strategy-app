@@ -1,0 +1,471 @@
+// strategyGuardrails.js
+// Deterministic context + post-validation around the strategy AI.
+//
+// The model advises; this module decides what is physically/reglementarily
+// plausible. It exists because of a real failure: in a 6-lap sprint on
+// 1-lap-old softs with a 22% rain chance in 5 minutes, the AI advised
+// "BOX THIS LAP" for Mediums because of rain. Five errors at once (sprint
+// has no mandatory stop, rain likely after the finish, a chance read as a
+// certainty, a slick as a rain answer, fresh tyres). Prompt wording alone
+// cannot prevent that class of answer, so every AI plan is validated here
+// and replaced by a safe stay-out fallback when it breaks a hard rule.
+//
+// All thresholds live in STRATEGY_GUARDRAIL_CONFIG so they can be tuned in
+// one place; the scenario tests in test/strategyGuardrails.test.js are the
+// safety net when turning those knobs.
+
+import { computeQualiCut } from "./sessionProfile.js";
+
+export const STRATEGY_GUARDRAIL_CONFIG = {
+  // UDP has no sprint-race session id (a sprint arrives as a normal Race
+  // session), so "sprint / short race" is a heuristic on total laps:
+  // game sprints are a handful of laps, a 25% race is already well above
+  // this. In such races a stop costs ~pit loss and can never be earned
+  // back, and there is no mandatory stop to serve.
+  sprintMaxTotalLaps: 10,
+  // A forecast percentage is a probability, not a promise. Only at or
+  // above this chance (and before the estimated finish) does rain justify
+  // a crossover stop to Inter/Wet.
+  rainCrossoverChancePercent: 60,
+  // Boxing for rain much earlier than this before it arrives just burns
+  // the wet tyre on a dry track.
+  rainCrossoverWindowMinutes: 10,
+  // "Fresh" tyres: an immediate stop on these needs another reason
+  // (damage or a real rain crossover). A *planned* future stop is fine.
+  freshTyreMaxAgeLaps: 3,
+  freshTyreMaxWearPercent: 15,
+  // Assumption, not measured telemetry: typical pit-lane time loss.
+  // Only used to give the model the cost of a stop in context.
+  assumedPitLossSeconds: 22,
+};
+
+const SLICK_COMPOUNDS = new Set(["Soft", "Medium", "Hard"]);
+const WET_COMPOUNDS = new Set(["Inter", "Wet"]);
+const ALL_COMPOUNDS = new Set([...SLICK_COMPOUNDS, ...WET_COMPOUNDS]);
+
+const finiteOrNull = (value) =>
+  Number.isFinite(value) && value > 0 ? value : null;
+
+function median(values) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+/**
+ * Everything the AI (and the validator) needs, derived deterministically
+ * from real state. Unknowns stay null instead of being invented.
+ */
+export function deriveRaceContext(state, config = STRATEGY_GUARDRAIL_CONFIG) {
+  const s = state ?? {};
+  const totalLaps = finiteOrNull(s.totalLaps);
+  const currentLap = finiteOrNull(s.currentLap);
+  const lapsRemaining =
+    totalLaps !== null && currentLap !== null
+      ? Math.max(0, totalLaps - currentLap)
+      : null;
+
+  const recentLaps = (s.lapTimeHistory ?? []).filter((t) => t > 0);
+  const estimatedLapSeconds =
+    median(recentLaps.slice(-5)) ??
+    finiteOrNull(s.lastLapTime) ??
+    finiteOrNull(s.bestLapTime);
+  const estimatedMinutesRemaining =
+    lapsRemaining !== null && estimatedLapSeconds !== null
+      ? (lapsRemaining * estimatedLapSeconds) / 60
+      : null;
+
+  // Forecast aligned to the remaining race time: rain after the estimated
+  // finish is not a reason to stop.
+  const forecast = [...(s.weatherForecast ?? [])]
+    .filter((f) => Number.isFinite(f?.TimeOffsetMinutes))
+    .sort((a, b) => a.TimeOffsetMinutes - b.TimeOffsetMinutes)
+    .map((f) => ({
+      offsetMinutes: f.TimeOffsetMinutes,
+      weather: f.Weather ?? "unknown",
+      rainPercentage: Number.isFinite(f.RainPercentage)
+        ? f.RainPercentage
+        : null,
+      beforeFinish:
+        estimatedMinutesRemaining === null
+          ? null
+          : f.TimeOffsetMinutes <= estimatedMinutesRemaining,
+    }));
+  const rainBeforeFinish = forecast.filter(
+    (f) => f.beforeFinish === true && f.rainPercentage !== null
+  );
+  const maxRainChanceBeforeFinish = rainBeforeFinish.length
+    ? Math.max(...rainBeforeFinish.map((f) => f.rainPercentage))
+    : null;
+  const firstHighRain =
+    rainBeforeFinish.find(
+      (f) => f.rainPercentage >= config.rainCrossoverChancePercent
+    ) ?? null;
+
+  const wearValues = [
+    s.tireWearLF,
+    s.tireWearRF,
+    s.tireWearLR,
+    s.tireWearRR,
+  ].filter((w) => Number.isFinite(w));
+  const worstTyreWearPercent = wearValues.length
+    ? Math.max(...wearValues)
+    : null;
+  const tyreAgeLaps = Number.isFinite(s.tireAgeLaps) ? s.tireAgeLaps : null;
+  const tyresFresh =
+    tyreAgeLaps !== null &&
+    worstTyreWearPercent !== null &&
+    tyreAgeLaps <= config.freshTyreMaxAgeLaps &&
+    worstTyreWearPercent <= config.freshTyreMaxWearPercent;
+
+  // Pace drop: recent laps versus the best lap, only with real data.
+  const bestLapSeconds = finiteOrNull(s.bestLapTime);
+  const recentAverage =
+    recentLaps.length >= 2
+      ? recentLaps.slice(-3).reduce((a, b) => a + b, 0) /
+        Math.min(3, recentLaps.length)
+      : null;
+  const paceDropSecondsPerLap =
+    recentAverage !== null && bestLapSeconds !== null
+      ? recentAverage - bestLapSeconds
+      : null;
+
+  const availableCompounds = [
+    ...new Set(
+      (s.availableTires ?? [])
+        .map((t) => t?.visualCompound)
+        .filter((name) => ALL_COMPOUNDS.has(name))
+    ),
+  ];
+
+  const weatherNow = String(s.weather ?? "");
+  const wetNow = /rain|storm|wet/i.test(weatherNow);
+  const safetyCarActive = /safety car/i.test(String(s.safetyCarStatus ?? ""))
+    ? !/no safety car|formation/i.test(String(s.safetyCarStatus ?? ""))
+    : false;
+
+  return {
+    family: s.sessionProfile?.family ?? "race",
+    // Heuristic, honestly labelled: UDP cannot tell a sprint from a short
+    // race, and for strategy they behave the same (no mandatory stop).
+    isShortRace: totalLaps !== null && totalLaps <= config.sprintMaxTotalLaps,
+    totalLaps,
+    currentLap,
+    lapsRemaining,
+    estimatedLapSeconds,
+    estimatedMinutesRemaining,
+    forecast,
+    maxRainChanceBeforeFinish,
+    firstHighRainOffsetMinutes: firstHighRain?.offsetMinutes ?? null,
+    rainCrossoverLikely: wetNow || firstHighRain !== null,
+    wetNow,
+    worstTyreWearPercent,
+    tyreAgeLaps,
+    tyresFresh,
+    paceDropSecondsPerLap,
+    availableCompounds,
+    hasDamage: (s.carDamage ?? []).length > 0,
+    safetyCarActive,
+    assumedPitLossSeconds: config.assumedPitLossSeconds,
+  };
+}
+
+function stayOutFallback(state, explanation) {
+  const current = state?.visualTyreCompound;
+  return {
+    lapToBox: 0,
+    newTires: ALL_COMPOUNDS.has(current) ? current : "Medium",
+    explanation,
+    confidence: "medium",
+  };
+}
+
+/**
+ * Validate an AI race plan against hard rules. Returns the plan to show:
+ * the original when it is plausible, otherwise a deterministic stay-out
+ * fallback. The rejected plan is never returned for display; violations
+ * are reported for logging/tests.
+ */
+export function validateRacePlan(
+  plan,
+  state,
+  config = STRATEGY_GUARDRAIL_CONFIG
+) {
+  const context = deriveRaceContext(state, config);
+  if (!plan || plan.lapToBox === 0) {
+    return { plan, violations: [], context };
+  }
+
+  // lapToBox must land inside the remaining race; clamp rather than
+  // reject, a stop one lap past the flag is a rounding error, not nonsense.
+  let lapToBox = plan.lapToBox;
+  if (context.currentLap !== null) {
+    lapToBox = Math.max(lapToBox, context.currentLap);
+  }
+  if (context.totalLaps !== null) {
+    lapToBox = Math.min(lapToBox, context.totalLaps);
+  }
+  const corrected = { ...plan, lapToBox };
+
+  const violations = [];
+  const immediate =
+    context.currentLap === null || lapToBox <= context.currentLap + 1;
+  const wetPlan = WET_COMPOUNDS.has(plan.newTires);
+  const slickPlan = SLICK_COMPOUNDS.has(plan.newTires);
+  const explanationMentionsRain = /rain|wet|inter|storm|shower/i.test(
+    String(plan.explanation ?? "")
+  );
+  const minutesUntilBox =
+    context.currentLap !== null && context.estimatedLapSeconds !== null
+      ? ((lapToBox - context.currentLap) * context.estimatedLapSeconds) / 60
+      : null;
+  const rainTooFarAfterBox =
+    context.firstHighRainOffsetMinutes !== null &&
+    minutesUntilBox !== null &&
+    context.firstHighRainOffsetMinutes - minutesUntilBox >
+      config.rainCrossoverWindowMinutes;
+  const realCrossover =
+    wetPlan && context.rainCrossoverLikely && !rainTooFarAfterBox;
+  const stopJustified = context.hasDamage || realCrossover;
+
+  // Compound must exist in the available sets (when sets are known).
+  if (
+    context.availableCompounds.length > 0 &&
+    !context.availableCompounds.includes(plan.newTires)
+  ) {
+    violations.push("compound-not-available");
+  }
+
+  // A slick is never the answer to rain.
+  if (slickPlan && explanationMentionsRain) {
+    violations.push("slick-as-rain-answer");
+  }
+  if (
+    slickPlan &&
+    immediate &&
+    context.rainCrossoverLikely &&
+    !context.wetNow
+  ) {
+    violations.push("slick-into-coming-rain");
+  }
+
+  // A wet tyre needs rain that actually arrives before the finish, at a
+  // real probability, roughly when the stop happens.
+  if (wetPlan && !context.rainCrossoverLikely) {
+    violations.push("wet-tyre-without-rain-before-finish");
+  }
+  if (wetPlan && rainTooFarAfterBox && !context.wetNow) {
+    violations.push("wet-tyre-far-before-rain");
+  }
+
+  // Sprint / short race: no stop unless damage or a real crossover.
+  if (context.isShortRace && !stopJustified) {
+    violations.push("stop-in-short-race");
+  }
+
+  // Immediate stop on fresh tyres needs another reason. A planned future
+  // stop (lapToBox well ahead) is normal strategy and stays allowed.
+  if (immediate && context.tyresFresh && !stopJustified) {
+    violations.push("stop-on-fresh-tyres");
+  }
+
+  if (violations.length === 0) {
+    return { plan: corrected, violations, context };
+  }
+  return {
+    plan: stayOutFallback(
+      state,
+      context.hasDamage
+        ? "stay out, monitor damage"
+        : "stay out, no stop needed"
+    ),
+    violations,
+    context,
+  };
+}
+
+// --- Qualifying driver state ---------------------------------------------
+// Second real failure (Sam, Q2, 2026-12-20): already on track starting a
+// lap, the AI advised STAY IN. The prompt mentioned driverStatus, but the
+// schema only knew garage actions (OUT_NOW/WAIT/FINAL_RUN/STAY_IN), so the
+// model had no truthful answer available, and the validator only checked
+// the compound. Fix: derive the driver state deterministically, give the
+// model actions that fit that state, and reject advice that does not.
+
+export const QUALI_GARAGE_ACTIONS = ["OUT_NOW", "WAIT", "FINAL_RUN", "STAY_IN"];
+export const QUALI_TRACK_ACTIONS = [
+  "PUSH",
+  "PREP",
+  "COOL_TYRES",
+  "ABORT_RUN",
+  "BOX_THIS_LAP",
+];
+
+// m_driverStatus (LapData): 0 garage, 1 flying, 2 in, 3 out, 4 on track.
+const LAP_TYPE_BY_DRIVER_STATUS = {
+  0: "garage",
+  1: "flying",
+  2: "in",
+  3: "out",
+  4: "on-track",
+};
+
+/**
+ * Where the driver physically is and what lap they are on, from real
+ * telemetry only. Unknown stays unknown (null / "unknown") instead of
+ * being guessed: without LapData we cannot claim garage or track.
+ */
+export function deriveQualiContext(state) {
+  const s = state ?? {};
+  const driverStatus = Number.isInteger(s.driverStatus) ? s.driverStatus : -1;
+  const lapType = LAP_TYPE_BY_DRIVER_STATUS[driverStatus] ?? "unknown";
+  const inPitLane =
+    (Number.isInteger(s.pitStatusCode) && s.pitStatusCode > 0) ||
+    s.pitStatus === "pitting";
+  const location =
+    driverStatus === 0
+      ? "garage"
+      : driverStatus >= 1 && driverStatus <= 4
+        ? "track"
+        : inPitLane
+          ? "pit-lane"
+          : "unknown";
+  const currentLapValid =
+    s.currentLapInvalid === true || s.currentLapInvalid === 1
+      ? false
+      : s.currentLapInvalid === false || s.currentLapInvalid === 0
+        ? true
+        : null;
+  const sector =
+    Number.isInteger(s.sector) && s.sector >= 0 && s.sector <= 2
+      ? s.sector + 1
+      : null;
+  const allowedActions =
+    location === "garage"
+      ? QUALI_GARAGE_ACTIONS
+      : location === "track" || location === "pit-lane"
+        ? QUALI_TRACK_ACTIONS
+        : [...QUALI_GARAGE_ACTIONS, ...QUALI_TRACK_ACTIONS];
+  return {
+    location,
+    lapType,
+    inPitLane,
+    currentLapValid,
+    sector,
+    timeLeftSeconds:
+      Number.isFinite(s.sessionTimeLeft) && s.sessionTimeLeft > 0
+        ? s.sessionTimeLeft
+        : null,
+    cut: computeQualiCut(s),
+    carsOnFlyingLap: Number.isFinite(s.carsOnFlyingLap)
+      ? s.carsOnFlyingLap
+      : null,
+    allowedActions,
+  };
+}
+
+/** Deterministic advice that fits the driver state, used as fallback. */
+export function qualiFallbackAdvice(context) {
+  const base = { inMinutes: 0, compound: "Current", confidence: "medium" };
+  if (context.location === "garage") {
+    return { ...base, action: "STAY_IN", explanation: "stay in for now" };
+  }
+  if (context.location === "pit-lane") {
+    return {
+      ...base,
+      action: "BOX_THIS_LAP",
+      explanation: "already in pit lane",
+    };
+  }
+  if (context.location === "track") {
+    if (context.currentLapValid === false && context.lapType !== "in") {
+      return {
+        ...base,
+        action: "ABORT_RUN",
+        explanation: "lap invalid, abort run",
+      };
+    }
+    switch (context.lapType) {
+      case "flying":
+        return { ...base, action: "PUSH", explanation: "flying lap, push now" };
+      case "out":
+        return { ...base, action: "PREP", explanation: "out lap, prep tyres" };
+      case "in":
+        return {
+          ...base,
+          action: "BOX_THIS_LAP",
+          explanation: "in lap, box this lap",
+        };
+      default:
+        return {
+          ...base,
+          action: "COOL_TYRES",
+          explanation: "on track, cool tyres",
+        };
+    }
+  }
+  return {
+    ...base,
+    action: "WAIT",
+    explanation: "driver state unknown",
+    confidence: "low",
+  };
+}
+
+/**
+ * Validate quali advice against the driver state and available compounds.
+ * Advice that does not fit where the driver is (STAY_IN on track, PUSH in
+ * the garage) is replaced by a state-fitting deterministic fallback and
+ * never shown. When the state is unknown, no action is rejected on state
+ * grounds — we do not invent a location to validate against.
+ */
+export function validateQualiAdvice(advice, state) {
+  const context = deriveQualiContext(state);
+  if (!advice) return { advice, violations: [], context };
+
+  const violations = [];
+  if (!context.allowedActions.includes(advice.action)) {
+    violations.push(
+      context.location === "track" || context.location === "pit-lane"
+        ? "garage-advice-while-on-track"
+        : "track-advice-while-in-garage"
+    );
+  }
+  // Pushing a lap that is already invalidated can never set a time.
+  if (
+    advice.action === "PUSH" &&
+    context.location === "track" &&
+    context.currentLapValid === false
+  ) {
+    violations.push("push-on-invalid-lap");
+  }
+  if (advice.compound !== "Current") {
+    const { availableCompounds } = deriveRaceContext(state);
+    if (
+      availableCompounds.length > 0 &&
+      !availableCompounds.includes(advice.compound)
+    ) {
+      violations.push("compound-not-available");
+    }
+  }
+
+  if (violations.length > 0) {
+    const fallback = qualiFallbackAdvice(context);
+    if (violations.includes("compound-not-available")) {
+      fallback.explanation =
+        context.location === "garage"
+          ? "compound not available"
+          : fallback.explanation;
+      fallback.confidence = "low";
+    }
+    return { advice: fallback, violations, context };
+  }
+  // inMinutes only means something for WAIT / FINAL_RUN; clamp the rest
+  // instead of rejecting an otherwise truthful call over a stray number.
+  const corrected =
+    advice.action === "WAIT" || advice.action === "FINAL_RUN"
+      ? advice
+      : { ...advice, inMinutes: 0 };
+  return { advice: corrected, violations, context };
+}

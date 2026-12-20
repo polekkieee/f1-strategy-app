@@ -92,6 +92,9 @@ describe("processPacket - LapData Packet", () => {
           m_currentLapNum: 5,
           m_lastLapTimeInMS: 89500,
           m_pitStatus: 1,
+          m_driverStatus: 2,
+          m_currentLapInvalid: 1,
+          m_sector: 2,
           m_numPitStops: 1,
           m_penalties: 5,
         },
@@ -110,6 +113,10 @@ describe("processPacket - LapData Packet", () => {
     assert.equal(stateA.currentLap, 5);
     assert.equal(stateA.lastLapTime, 89.5);
     assert.equal(stateA.pitStatus, "pitting");
+    assert.equal(stateA.pitStatusCode, 1);
+    assert.equal(stateA.driverStatus, 2);
+    assert.equal(stateA.currentLapInvalid, true);
+    assert.equal(stateA.sector, 2);
     assert.equal(stateA.numPitStopsTaken, 1);
     assert.equal(stateA.totalPenaltySeconds, 5);
   });

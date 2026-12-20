@@ -38,6 +38,7 @@ export interface RaceState {
   pitStopWindowIdealLap: number;
   pitStopWindowLatestLap: number;
   pitStatus: string;
+  pitStatusCode: number;
   numPitStopsTaken: number;
   weather: string;
   weatherForecast: ForecastSample[];
@@ -56,6 +57,8 @@ export interface RaceState {
   lastSectorTimes: number[];
   gridBestLapTimes: number[];
   driverStatus: number;
+  currentLapInvalid: boolean;
+  sector: number;
   carsOnFlyingLap: number;
   carAheadActualTyreCompound: string;
   carAheadVisualTyreCompound: string;
@@ -102,6 +105,7 @@ const initialState: RaceState = {
   pitStopWindowIdealLap: 0,
   pitStopWindowLatestLap: 0,
   pitStatus: "",
+  pitStatusCode: 0,
   numPitStopsTaken: 0,
   weather: "",
   weatherForecast: [],
@@ -120,6 +124,8 @@ const initialState: RaceState = {
   lastSectorTimes: [0, 0, 0],
   gridBestLapTimes: [],
   driverStatus: -1,
+  currentLapInvalid: false,
+  sector: -1,
   carsOnFlyingLap: 0,
   carAheadActualTyreCompound: "",
   carAheadVisualTyreCompound: "",

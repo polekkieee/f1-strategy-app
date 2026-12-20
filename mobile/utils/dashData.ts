@@ -692,7 +692,19 @@ const QUALI_HEADLINES: Record<QualiAdvice["action"], string> = {
   WAIT: "WAIT",
   FINAL_RUN: "FINAL RUN",
   STAY_IN: "STAY IN",
+  PUSH: "PUSH",
+  PREP: "PREP LAP",
+  COOL_TYRES: "COOL TYRES",
+  ABORT_RUN: "ABORT RUN",
+  BOX_THIS_LAP: "BOX THIS LAP",
 };
+
+const QUALI_URGENT_ACTIONS = new Set<QualiAdvice["action"]>([
+  "OUT_NOW",
+  "FINAL_RUN",
+  "PUSH",
+  "ABORT_RUN",
+]);
 
 export function buildQualiVerdict(
   strategy: StrategyInput,
@@ -710,9 +722,10 @@ export function buildQualiVerdict(
   }
   return {
     ...base,
-    state:
-      advice.action === "OUT_NOW" || advice.action === "FINAL_RUN"
-        ? "urgent"
+    state: QUALI_URGENT_ACTIONS.has(advice.action)
+      ? "urgent"
+      : advice.action === "BOX_THIS_LAP"
+        ? "box"
         : "stay",
     headline: QUALI_HEADLINES[advice.action],
     lapsToGoText:
@@ -723,7 +736,7 @@ export function buildQualiVerdict(
           : null,
     targetCompound: advice.compound === "Current" ? null : advice.compound,
     explanation: advice.explanation || null,
-    urgent: advice.action === "OUT_NOW" || advice.action === "FINAL_RUN",
+    urgent: QUALI_URGENT_ACTIONS.has(advice.action),
     generateLabel: base.generateLabel.replace("PLAN", "RUN PLAN"),
   };
 }
