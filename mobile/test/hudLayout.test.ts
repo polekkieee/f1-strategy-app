@@ -197,14 +197,14 @@ describe("Dash layout (single primary HUD, ADR-0004)", () => {
       hasStyleProperty(compact, "fontSize", 34),
       "compact verdict 34pt"
     );
-    assert.ok(hasStyleProperty(compact, "paddingHorizontal", 16));
+    assert.ok(hasStyleProperty(compact, "paddingLeft", 16));
 
     const regular = collectNodes(await dashNode({}, { compact: false }));
     assert.ok(
       hasStyleProperty(regular, "fontSize", 44),
       "regular verdict 44pt"
     );
-    assert.ok(hasStyleProperty(regular, "paddingHorizontal", 20));
+    assert.ok(hasStyleProperty(regular, "paddingLeft", 20));
 
     const portraitTexts = findTexts(
       await dashNode({}, { compact: false, portrait: true })

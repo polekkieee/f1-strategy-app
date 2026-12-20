@@ -7,6 +7,12 @@ import {
   View,
 } from "react-native";
 import { useShallow } from "zustand/react/shallow";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  dashPadding,
+  ZERO_INSETS,
+  type EdgeInsets,
+} from "../../utils/safeArea";
 import { useRaceStore } from "../../store/useRaceStore";
 import { useSettingsStore } from "../../store/useSettingsStore";
 import { useStrategyStore } from "../../store/useStrategyStore";
@@ -30,6 +36,8 @@ export interface DashViewProps {
   portrait: boolean;
   /** transient radio answer banner (null = hidden) */
   radioBanner?: string | null;
+  /** real device safe-area insets; root padding derives from these */
+  insets?: EdgeInsets;
   onPrompt: (key: PromptKey) => void;
   onGenerate: () => void;
   onOpenSettings: () => void;
@@ -47,12 +55,20 @@ export function DashView({
   compact,
   portrait,
   radioBanner = null,
+  insets = ZERO_INSETS,
   onPrompt,
   onGenerate,
   onOpenSettings,
   onOpenSummary,
 }: DashViewProps) {
   const stale = data.connection.stale;
+  const pad = dashPadding(insets, { compact, portrait });
+  // overlay sits just above the prompt strip, inside the safe area
+  const overlayBottom =
+    pad.paddingBottom +
+    (compact ? 64 : 68) +
+    (compact ? spacing.xs : spacing.md) +
+    spacing.sm;
 
   const statusStrip = (
     <StatusStrip
@@ -91,7 +107,7 @@ export function DashView({
 
   if (portrait) {
     return (
-      <View style={[s.root, s.rootPortrait]}>
+      <View style={[s.root, s.rootPortrait, pad]}>
         {statusStrip}
         <ScrollView
           style={s.portraitScroll}
@@ -121,7 +137,11 @@ export function DashView({
         </ScrollView>
         {promptStrip}
         <View
-          style={[s.overlayStack, s.overlayStackPortrait]}
+          style={[
+            s.overlayStack,
+            s.overlayStackPortrait,
+            { left: pad.paddingLeft, right: pad.paddingRight },
+          ]}
           pointerEvents="none"
         >
           <AlertOverlay alerts={data.alerts} inline />
@@ -136,7 +156,7 @@ export function DashView({
   }
 
   return (
-    <View style={[s.root, compact && s.rootCompact]}>
+    <View style={[s.root, compact && s.rootCompact, pad]}>
       {statusStrip}
       <View
         style={[
@@ -168,7 +188,11 @@ export function DashView({
       <View
         style={[
           s.overlayStack,
-          compact ? s.overlayStackCompact : s.overlayStackLandscape,
+          {
+            left: pad.paddingLeft,
+            right: pad.paddingRight,
+            bottom: overlayBottom,
+          },
         ]}
         pointerEvents="none"
       >
@@ -191,6 +215,7 @@ export interface DashProps {
 /** Thin store-connected container (CODING_STANDARDS §6). */
 export function Dash({ radioBanner, onPrompt }: DashProps) {
   const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const { portrait, compact } = dashTier(width, height);
   const now = useNow();
 
@@ -287,6 +312,7 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
       compact={compact}
       portrait={portrait}
       radioBanner={radioBanner}
+      insets={insets}
       onPrompt={onPrompt}
       onGenerate={() => void generate()}
       onOpenSettings={openSettings}
@@ -299,25 +325,15 @@ const s = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: palette.bg,
-    // fixed insets instead of safe-area-context (no new native deps):
-    // generous horizontal padding clears the landscape notch
-    paddingHorizontal: spacing.xxl,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.md,
+    // padding comes from dashPadding(insets) at render time: real
+    // safe-area insets per side, design gutter as floor
     gap: spacing.md,
     position: "relative",
   },
   rootCompact: {
-    paddingHorizontal: spacing.xl,
-    paddingTop: spacing.xxs,
-    paddingBottom: spacing.xxs,
     gap: spacing.xs,
   },
-  rootPortrait: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
-    paddingBottom: spacing.lg,
-  },
+  rootPortrait: {},
   main: {
     flex: 1,
     flexDirection: "row",
@@ -342,21 +358,8 @@ const s = StyleSheet.create({
     zIndex: 900,
     elevation: 8,
   },
-  overlayStackLandscape: {
-    // just above the prompt strip (68pt + root padding/gaps): banners
-    // never cover panel headers or the verdict headline, layout never shifts
-    left: spacing.xxl,
-    right: spacing.xxl,
-    bottom: 92,
-  },
-  overlayStackCompact: {
-    left: spacing.xl,
-    right: spacing.xl,
-    bottom: 76,
-  },
   overlayStackPortrait: {
-    left: spacing.lg,
-    right: spacing.lg,
+    // left/right come from the safe-area padding at render time
     top: 64,
   },
   radioBanner: {

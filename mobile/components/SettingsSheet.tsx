@@ -10,6 +10,8 @@ import {
   View,
 } from "react-native";
 import { LandscapeModal, LANDSCAPE_MODAL_ORIENTATIONS } from "./LandscapeModal";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { sheetPadding, ZERO_INSETS, type EdgeInsets } from "../utils/safeArea";
 import { useShallow } from "zustand/react/shallow";
 import { testBackendConnection } from "../config";
 import {
@@ -40,6 +42,8 @@ export interface SettingsSheetViewProps {
   onToggleHaptics: (val: boolean) => void;
   onToggleAiTrigger: (key: string, val: boolean) => void;
   onClose: () => void;
+  /** real device safe-area insets; sheet content padding derives from these */
+  insets?: EdgeInsets;
 }
 
 export function SettingsSheetView({
@@ -57,6 +61,7 @@ export function SettingsSheetView({
   onToggleHaptics,
   onToggleAiTrigger,
   onClose,
+  insets = ZERO_INSETS,
 }: SettingsSheetViewProps) {
   return (
     <LandscapeModal
@@ -67,7 +72,7 @@ export function SettingsSheetView({
     >
       <View style={s.backdrop}>
         <Pressable style={s.dismissArea} onPress={onClose} />
-        <View style={s.sheet}>
+        <View style={[s.sheet, sheetPadding(insets)]}>
           <View style={s.header}>
             <Text style={s.title}>SETTINGS</Text>
             <Pressable onPress={onClose} style={s.closeBtn}>
@@ -193,6 +198,7 @@ export function SettingsSheetView({
 }
 
 export function SettingsSheet() {
+  const insets = useSafeAreaInsets();
   const {
     backendHost,
     showActualTyreCompound,
@@ -271,6 +277,7 @@ export function SettingsSheet() {
         void setAiTrigger(key, val);
       }}
       onClose={closeSettings}
+      insets={insets}
     />
   );
 }
@@ -299,9 +306,8 @@ const s = StyleSheet.create({
     backgroundColor: palette.panel,
     borderLeftWidth: 1,
     borderColor: palette.border,
-    paddingHorizontal: spacing.xxl,
-    paddingTop: spacing.xl,
-    paddingBottom: spacing.lg,
+    // content padding comes from sheetPadding(insets): sheet background
+    // bleeds to the edge, content stays inside the safe area
   },
   scrollBody: {
     flex: 1,

@@ -94,6 +94,13 @@ const expoKeepAwakeMockUrl = "data:text/javascript," + encodeURIComponent(\`
   export const deactivateKeepAwake = async () => {};
 \`);
 
+const safeAreaContextMockUrl = "data:text/javascript," + encodeURIComponent(\`
+  export const SafeAreaProvider = (props) => ({ type: 'SafeAreaProvider', props });
+  export const SafeAreaView = (props) => ({ type: 'SafeAreaView', props });
+  export const useSafeAreaInsets = () => ({ top: 0, bottom: 0, left: 0, right: 0 });
+  export const useSafeAreaFrame = () => ({ x: 0, y: 0, width: 844, height: 390 });
+\`);
+
 const expoStatusBarMockUrl = "data:text/javascript," + encodeURIComponent(\`
   export const StatusBar = (props) => ({ type: 'StatusBar', props });
 \`);
@@ -128,6 +135,14 @@ export async function resolve(specifier, context, nextResolve) {
       format: 'module',
       shortCircuit: true,
       url: expoKeepAwakeMockUrl,
+    };
+  }
+
+  if (specifier === 'react-native-safe-area-context') {
+    return {
+      format: 'module',
+      shortCircuit: true,
+      url: safeAreaContextMockUrl,
     };
   }
 

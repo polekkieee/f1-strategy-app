@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { View, StyleSheet } from "react-native";
 import { StatusBar } from "expo-status-bar";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useKeepAwake } from "expo-keep-awake";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { useTelemetry } from "./hooks/useTelemetry";
@@ -64,15 +65,17 @@ export default function App() {
   }, []);
 
   return (
-    <View style={s.screenContainer}>
-      <Dash
-        radioBanner={radioVisible ? lastRadio : null}
-        onPrompt={handlePrompt}
-      />
-      <SettingsSheet />
-      <PostRaceSummarySheet />
-      <StatusBar style="light" hidden />
-    </View>
+    <SafeAreaProvider>
+      <View style={s.screenContainer}>
+        <Dash
+          radioBanner={radioVisible ? lastRadio : null}
+          onPrompt={handlePrompt}
+        />
+        <SettingsSheet />
+        <PostRaceSummarySheet />
+        <StatusBar style="light" hidden />
+      </View>
+    </SafeAreaProvider>
   );
 }
 
