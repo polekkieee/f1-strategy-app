@@ -65,6 +65,11 @@ export function createInitialState() {
     playerPenalties: [],
     totalPenaltySeconds: 0,
     availableTires: [],
+    // Whole-field snapshot for rejoin-traffic maths (rejoinTraffic.js):
+    // one entry per active car, merged from LapData + CarStatus.
+    fieldCars: [],
+    rejoinProjection: null,
+    gamePitStopRejoinPosition: 0, // game's own prediction, 0 = unknown
   };
 }
 

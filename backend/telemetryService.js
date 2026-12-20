@@ -3,6 +3,7 @@ import { F1TelemetryClient } from "@deltazeroproduction/f1-udp-parser";
 import { F1_25_CONSTANTS, F1_25_HELPERS } from "./udpAppendices.js";
 import { raceStore, resetState } from "./raceStateStore.js";
 import { sessionProfileForTypeId } from "./sessionProfile.js";
+import { computeRejoinProjection } from "./rejoinTraffic.js";
 
 const { PACKET_IDS } = F1_25_CONSTANTS;
 
@@ -102,6 +103,7 @@ function handleSession(state, sessionData) {
   state.totalLaps = sessionData.m_totalLaps;
   state.pitStopWindowIdealLap = sessionData.m_pitStopWindowIdealLap;
   state.pitStopWindowLatestLap = sessionData.m_pitStopWindowLatestLap ?? 0;
+  state.gamePitStopRejoinPosition = sessionData.m_pitStopRejoinPosition ?? 0;
   state.weather = F1_25_HELPERS.getWeatherDescription(sessionData.m_weather);
 
   const rawSamples =
@@ -127,6 +129,66 @@ function handleSession(state, sessionData) {
   state.safetyCarStatus = F1_25_HELPERS.getSafetyCarStatus(
     sessionData.m_safetyCarStatus
   );
+  // Family/game rejoin prediction may only arrive with this packet.
+  refreshRejoinProjection(state);
+}
+
+// Whole-field snapshot for rejoin-traffic projection. LapData owns
+// position/gaps/stops, CarStatus owns compound/age; each handler merges
+// its half into state.fieldCars and refreshes the projection. Only race
+// sessions project: rejoin traffic is meaningless in quali/TT/practice.
+function refreshRejoinProjection(state) {
+  state.rejoinProjection =
+    state.sessionProfile?.family === "race"
+      ? computeRejoinProjection(state)
+      : null;
+}
+
+function fieldCarEntry(state, carIndex) {
+  if (!Array.isArray(state.fieldCars)) state.fieldCars = [];
+  let entry = state.fieldCars.find((car) => car.carIndex === carIndex);
+  if (!entry) {
+    entry = { carIndex };
+    state.fieldCars.push(entry);
+  }
+  return entry;
+}
+
+function updateFieldFromLapData(state, lapData, playerCarIndex) {
+  const seen = new Set();
+  (lapData.m_lapData ?? []).forEach((car, idx) => {
+    if (!car || !(car.m_carPosition > 0)) return;
+    seen.add(idx);
+    const entry = fieldCarEntry(state, idx);
+    entry.isPlayer = idx === playerCarIndex;
+    entry.position = car.m_carPosition;
+    entry.gapToLeaderSeconds =
+      (car.m_deltaToRaceLeaderMinutesPart ?? 0) * 60 +
+      (car.m_deltaToRaceLeaderMSPart ?? 0) / 1000;
+    entry.currentLap = car.m_currentLapNum ?? 0;
+    entry.pitStatusCode = car.m_pitStatus ?? 0;
+    entry.numPitStops = car.m_numPitStops ?? 0;
+    entry.resultStatus = car.m_resultStatus ?? 2;
+    entry.lastLapTime = (car.m_lastLapTimeInMS ?? 0) / 1000;
+  });
+  // Drop cars that left the classification so stale entries cannot
+  // become phantom traffic in the projection.
+  state.fieldCars = state.fieldCars.filter((car) => seen.has(car.carIndex));
+  state.fieldCars.sort((a, b) => a.position - b.position);
+  refreshRejoinProjection(state);
+}
+
+function updateFieldFromCarStatus(state, carStatusData) {
+  (carStatusData.m_carStatusData ?? []).forEach((status, idx) => {
+    if (!status) return;
+    const entry = state.fieldCars?.find((car) => car.carIndex === idx);
+    if (!entry) return; // LapData has not placed this car yet
+    const { actualCompound, visualCompound } = resolveTyreCompounds(status);
+    entry.actualCompound = actualCompound;
+    entry.visualCompound = visualCompound;
+    entry.tyreAgeLaps = status.m_tyresAgeLaps ?? null;
+  });
+  refreshRejoinProjection(state);
 }
 
 function handleLapData(state, lapData) {
@@ -142,6 +204,7 @@ function handleLapData(state, lapData) {
     (car, idx) => idx !== playerCarIndex && car?.m_driverStatus === 1
   ).length;
   updateGridOrder(state, lapData, playerCarIndex);
+  updateFieldFromLapData(state, lapData, playerCarIndex);
 
   state.pitStatus = me.m_pitStatus !== 0 ? "pitting" : "none"; // 1 = pit lane, 2 = pit area
   state.pitStatusCode = me.m_pitStatus ?? 0;
@@ -205,6 +268,7 @@ function handleLapData(state, lapData) {
 
 function handleCarStatus(state, carStatusData) {
   state.timestamp = getPacketTimestamp(carStatusData);
+  updateFieldFromCarStatus(state, carStatusData);
   const playerCarIndex = getPlayerCarIndex(carStatusData);
   const carAhead = state.carAheadIndex ?? -1;
   const carBehind = state.carBehindIndex ?? -1;

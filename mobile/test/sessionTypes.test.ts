@@ -83,6 +83,8 @@ function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
     playerPenalties: [],
     totalPenaltySeconds: 0,
     availableTires: [],
+    rejoinProjection: null,
+    gamePitStopRejoinPosition: 0,
     isConnected: true,
     lastUpdateMs: NOW,
     ...overrides,

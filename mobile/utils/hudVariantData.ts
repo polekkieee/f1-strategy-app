@@ -5,10 +5,9 @@ import { formatClock } from "./dashData";
 
 /**
  * Radio prompts for the dash prompt strip. Answers are built only from
- * real telemetry / the AI plan; values the backend does not provide
- * (projected rejoin slot, pit-loss duration, crossover countdown) are
- * admitted as unavailable instead of invented. Prompts only show the
- * radio banner — they never call the strategy API.
+ * real telemetry / the AI plan / the backend rejoin projection; values
+ * nobody provides are admitted as unavailable instead of invented.
+ * Prompts only show the radio banner — they never call the strategy API.
  */
 export type TacticalPromptKey = PromptKey;
 
@@ -45,7 +44,33 @@ export type HudVariantRaceInput = Pick<
   | "carsOnFlyingLap"
   | "availableTires"
   | "bestLapTime"
+  | "rejoinProjection"
 >;
+
+type RejoinScenarioInput = NonNullable<
+  HudVariantRaceInput["rejoinProjection"]
+>["scenarios"][number];
+
+function describeRejoinScenario(scenario: RejoinScenarioInput): string {
+  const when =
+    scenario.lapsFromNow === 0
+      ? "Box now"
+      : `in ${scenario.lapsFromNow} lap${scenario.lapsFromNow > 1 ? "s" : ""}`;
+  const traffic =
+    scenario.traffic === "clean-air"
+      ? "clean air"
+      : scenario.traffic === "train"
+        ? `a train of ${scenario.trainSize}`
+        : "traffic";
+  const ahead = scenario.ahead
+    ? ` behind P${scenario.ahead.position} on ${scenario.ahead.compound}${
+        scenario.ahead.tyreAgeLaps !== null
+          ? ` (${scenario.ahead.tyreAgeLaps} laps old)`
+          : ""
+      }`
+    : "";
+  return `${when}: rejoin P${scenario.rejoinPosition}, ${traffic}${ahead}`;
+}
 
 /** Radio-style answer for a tactical prompt, built only from real data. */
 export function buildPromptMessage(
@@ -67,16 +92,38 @@ export function buildPromptMessage(
       const nextRain = (race.weatherForecast ?? []).find(
         (f) => f.RainPercentage > 0
       );
-      return nextRain
-        ? `📻 "Weather now: ${race.weather}. ${nextRain.RainPercentage}% rain expected in ${nextRain.TimeOffsetMinutes} min."`
-        : `📻 "Weather now: ${race.weather || "unknown"}. No rain in the forecast."`;
+      const weather = nextRain
+        ? `Weather now: ${race.weather}. ${nextRain.RainPercentage}% rain expected in ${nextRain.TimeOffsetMinutes} min.`
+        : `Weather now: ${race.weather || "unknown"}. No rain in the forecast.`;
+      // A crossover stop lands somewhere: say where, now vs waiting.
+      const scenarios = race.rejoinProjection?.scenarios ?? [];
+      const now = scenarios.find((sc) => sc.lapsFromNow === 0);
+      const later = scenarios.find((sc) => sc.lapsFromNow === 2);
+      const rejoin =
+        now && later
+          ? ` ${describeRejoinScenario(now)}; ${describeRejoinScenario(later)}.`
+          : "";
+      return `📻 "${weather}${rejoin}"`;
     }
-    case "REJOIN":
-      return `📻 "P${race.playerPosition || "–"}, gap ahead ${
-        race.gapAhead > 0 ? `+${race.gapAhead.toFixed(1)}s` : "none"
-      }, gap behind ${
-        race.gapBehind > 0 ? `+${race.gapBehind.toFixed(1)}s` : "none"
-      }. No rejoin projection available."`;
+    case "REJOIN": {
+      const projection = race.rejoinProjection;
+      const scenarios = projection?.scenarios ?? [];
+      const now = scenarios.find((sc) => sc.lapsFromNow === 0);
+      if (!projection || !now) {
+        return `📻 "P${race.playerPosition || "–"}, gap ahead ${
+          race.gapAhead > 0 ? `+${race.gapAhead.toFixed(1)}s` : "none"
+        }, gap behind ${
+          race.gapBehind > 0 ? `+${race.gapBehind.toFixed(1)}s` : "none"
+        }. No rejoin projection available yet."`;
+      }
+      const later = scenarios.find((sc) => sc.lapsFromNow === 2);
+      const undercut = projection.undercutOpportunity
+        ? " Undercut window open: car ahead still to stop."
+        : "";
+      return `📻 "${describeRejoinScenario(now)}.${
+        later ? ` ${describeRejoinScenario(later)}.` : ""
+      }${undercut}"`;
+    }
     case "OUT_NOW": {
       // Already on track: "out now?" is the wrong question, answer about
       // the current run instead of repeating a stale garage call.

@@ -25,6 +25,37 @@ export const UNKNOWN_SESSION_PROFILE: SessionProfile = {
   aiMode: "none",
 };
 
+// Deterministic rejoin-traffic projection from the backend
+// (backend/rejoinTraffic.js). Null when field data cannot support one.
+export interface RejoinCar {
+  position: number;
+  compound: string;
+  tyreAgeLaps: number | null;
+  numPitStops: number | null;
+  yetToStop: boolean;
+  inPitLane: boolean;
+  gapSeconds: number;
+}
+
+export interface RejoinScenario {
+  lapsFromNow: number;
+  rejoinPosition: number;
+  traffic: "clean-air" | "train" | "traffic";
+  trainSize: number;
+  ahead: RejoinCar | null;
+  behind: RejoinCar | null;
+  carsAheadYetToStop: number;
+}
+
+export interface RejoinProjection {
+  assumedPitLossSeconds: number;
+  gameRejoinPosition: number | null;
+  undercutOpportunity: boolean;
+  gapAheadSeconds: number | null;
+  paceAssumed: boolean;
+  scenarios: RejoinScenario[];
+}
+
 export interface RaceState {
   timestamp: number;
   sessionStatus: string;
@@ -90,6 +121,8 @@ export interface RaceState {
   playerPenalties: string[];
   totalPenaltySeconds: number;
   availableTires: TyreSet[];
+  rejoinProjection: RejoinProjection | null;
+  gamePitStopRejoinPosition: number;
 }
 
 const initialState: RaceState = {
@@ -157,6 +190,8 @@ const initialState: RaceState = {
   playerPenalties: [],
   totalPenaltySeconds: 0,
   availableTires: [],
+  rejoinProjection: null,
+  gamePitStopRejoinPosition: 0,
 };
 
 interface RaceStore extends RaceState {

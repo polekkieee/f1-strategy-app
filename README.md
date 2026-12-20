@@ -57,3 +57,21 @@ the same facts (sprint heuristic, laps and
 estimated minutes remaining, forecast aligned to the finish, assumed pit
 loss labelled as an assumption). All thresholds live in
 `STRATEGY_GUARDRAIL_CONFIG` in that file.
+
+## Rejoin traffic
+
+"Box in lap 18" is only half a call; where you come back out matters.
+`backend/rejoinTraffic.js` projects the rejoin slot deterministically
+from the whole field (position, gap to leader, compound, tyre age, stops
+taken): your gap to the leader plus the assumed pit loss (~22s, the same
+labelled assumption as the guardrails, not measured) is the slot, and
+the cars around it decide whether that is clean air, ordinary traffic or
+a train. The same projection runs for boxing in 1, 2 and 3 laps, with
+gaps projected at current pace (labelled when pace data is missing) and
+nobody else projected to stop — cars ahead of the slot that still owe a
+stop are flagged instead. An undercut window (close behind a car that
+has not stopped) and the game's own `m_pitStopRejoinPosition` prediction
+are included as context. The AI prompt, the REJOIN? and CROSSOVER? radio
+answers all read this projection; the guardrails still decide whether a
+stop is allowed at all, so rejoin traffic can make a legal stop smarter
+but never make an illegal stop legal.

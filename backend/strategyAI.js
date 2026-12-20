@@ -10,6 +10,10 @@ import {
   validateQualiAdvice,
   validateRacePlan,
 } from "./strategyGuardrails.js";
+import {
+  computeRejoinProjection,
+  formatRejoinSummary,
+} from "./rejoinTraffic.js";
 
 export { STRATEGY_GUARDRAIL_CONFIG };
 
@@ -126,6 +130,7 @@ Rules:
 - A slick compound (Soft/Medium/Hard) is never the answer to rain; rain means Inter/Wet or staying out.
 - Do not stop immediately on fresh tyres without another reason; a planned future stop is fine.
 - Weigh the assumed pit loss against the laps remaining: a stop that cannot be earned back is wrong.
+- Weigh rejoin traffic: boxing into a train can cost more than waiting 1-3 laps for clean air, and boxing into clean air or an undercut window is a reason to stop early. Name it in the explanation when it drives the call (e.g. "clean air now", "avoid train, wait").
 - explanation: at most 8 words (e.g. "undercut ahead", "rain in 5 min").
 - confidence: low when data is sparse (few laps completed), high when the data clearly supports the call.`;
 
@@ -316,6 +321,9 @@ Game's own suggested pit lap (a hint only): ${s.pitStopWindowIdealLap > 0 ? s.pi
 
 Car ahead: ${formatRival(s.gapAhead, s.carAheadVisualTyreCompound, s.carAheadActualTyreCompound, s.carAheadTireAgeLaps, s.carAheadLastLapTime)}
 Car behind: ${formatRival(s.gapBehind, s.carBehindVisualTyreCompound, s.carBehindActualTyreCompound, s.carBehindTireAgeLaps, s.carBehindLastLapTime)}
+
+Rejoin traffic if you stop (deterministic projection, not a guess):
+${formatRejoinSummary(s.rejoinProjection ?? computeRejoinProjection(s)) ?? "unknown (not enough field data yet)"}
 
 Last lap: ${fmt(s.lastLapTime, 3)}s | Best lap: ${fmt(s.bestLapTime, 3)}s
 Recent laps (oldest to newest): ${recent.length ? recent.join(", ") : "none yet"}
