@@ -2,6 +2,7 @@ import dgram from "node:dgram";
 import { F1TelemetryClient } from "@deltazeroproduction/f1-udp-parser";
 import { F1_25_CONSTANTS, F1_25_HELPERS } from "./udpAppendices.js";
 import { raceStore, resetState } from "./raceStateStore.js";
+import { sessionProfileForTypeId } from "./sessionProfile.js";
 
 const { PACKET_IDS } = F1_25_CONSTANTS;
 
@@ -95,8 +96,12 @@ function handleSession(state, sessionData) {
   state.sessionType = F1_25_HELPERS.getSessionTypeName(
     sessionData.m_sessionType
   );
+  state.sessionProfile = sessionProfileForTypeId(sessionData.m_sessionType);
+  state.sessionTimeLeft = sessionData.m_sessionTimeLeft ?? 0;
+  state.sessionDuration = sessionData.m_sessionDuration ?? 0;
   state.totalLaps = sessionData.m_totalLaps;
   state.pitStopWindowIdealLap = sessionData.m_pitStopWindowIdealLap;
+  state.pitStopWindowLatestLap = sessionData.m_pitStopWindowLatestLap ?? 0;
   state.weather = F1_25_HELPERS.getWeatherDescription(sessionData.m_weather);
 
   const rawSamples =
@@ -131,6 +136,11 @@ function handleLapData(state, lapData) {
   if (!me) return;
 
   state.playerPosition = me.m_carPosition;
+  state.driverStatus = me.m_driverStatus ?? -1;
+  // Traffic for qualifying run timing: other cars on a flying lap.
+  state.carsOnFlyingLap = (lapData.m_lapData ?? []).filter(
+    (car, idx) => idx !== playerCarIndex && car?.m_driverStatus === 1
+  ).length;
   updateGridOrder(state, lapData, playerCarIndex);
 
   state.pitStatus = me.m_pitStatus !== 0 ? "pitting" : "none"; // 1 = pit lane, 2 = pit area
@@ -332,6 +342,58 @@ function handleEvent(state, eventData) {
   }
 }
 
+function sectorSeconds(lap, sector) {
+  // 2024/2025 packets: minutes part + ms part. Older: total ms + minutes.
+  const msPart = lap[`m_sector${sector}TimeMSPart`];
+  const minPart = lap[`m_sector${sector}TimeMinutesPart`];
+  if (typeof msPart === "number") {
+    return ((minPart ?? 0) * 60000 + msPart) / 1000;
+  }
+  const totalMs = lap[`m_sector${sector}TimeInMS`];
+  const minutes = lap[`m_sector${sector}TimeMinutes`];
+  return typeof totalMs === "number"
+    ? ((minutes ?? 0) * 60000 + totalMs) / 1000
+    : 0;
+}
+
+function handleSessionHistory(state, historyData) {
+  const carIdx = historyData.m_carIdx;
+  if (typeof carIdx !== "number" || carIdx < 0) return;
+  state.timestamp = getPacketTimestamp(historyData);
+  const laps = (historyData.m_lapHistoryData ?? []).slice(
+    0,
+    historyData.m_numLaps ?? undefined
+  );
+  // Only valid, completed laps count. The current partial lap is included
+  // in m_numLaps but has no valid flag / zero time until it completes.
+  const validLaps = laps.filter(
+    (lap) => lap && lap.m_lapTimeInMS > 0 && lap.m_lapValidBitFlags & 0x01
+  );
+  if (validLaps.length > 0) {
+    const best = Math.min(...validLaps.map((lap) => lap.m_lapTimeInMS)) / 1000;
+    if (!Array.isArray(state.gridBestLapTimes)) state.gridBestLapTimes = [];
+    state.gridBestLapTimes[carIdx] = best;
+  }
+  if (carIdx !== getPlayerCarIndex(historyData) || validLaps.length === 0) {
+    return;
+  }
+  const last = validLaps[validLaps.length - 1];
+  state.lastSectorTimes = [1, 2, 3].map((sector) =>
+    lapValidSector(last, sector) ? sectorSeconds(last, sector) : 0
+  );
+  state.bestSectorTimes = [1, 2, 3].map((sector) => {
+    const times = validLaps
+      .filter((lap) => lapValidSector(lap, sector))
+      .map((lap) => sectorSeconds(lap, sector))
+      .filter((t) => t > 0);
+    return times.length > 0 ? Math.min(...times) : 0;
+  });
+}
+
+function lapValidSector(lap, sector) {
+  return (lap.m_lapValidBitFlags & (1 << sector)) !== 0;
+}
+
 function handleTyreSets(state, tyreSetsData) {
   const playerCarIndex = getPlayerCarIndex(tyreSetsData);
   if (tyreSetsData.m_carIdx === playerCarIndex) {
@@ -399,6 +461,9 @@ function dispatchPacket(state, packet) {
     case PACKET_IDS.TYRE_SETS:
       handleTyreSets(state, packet);
       break;
+    case PACKET_IDS.SESSION_HISTORY:
+      handleSessionHistory(state, packet);
+      break;
     default:
       break;
   }
@@ -415,6 +480,7 @@ const HANDLED_PACKET_IDS = new Set([
   PACKET_IDS.CAR_TELEMETRY,
   PACKET_IDS.CAR_DAMAGE,
   PACKET_IDS.TYRE_SETS,
+  PACKET_IDS.SESSION_HISTORY,
 ]);
 
 export function start() {

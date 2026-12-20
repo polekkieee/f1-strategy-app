@@ -33,6 +33,10 @@ const race: HudVariantRaceInput = {
   tyreInnerTempRF: 86,
   tyreInnerTempLR: 88,
   tyreInnerTempRR: 89,
+  sessionTimeLeft: 420,
+  carsOnFlyingLap: 2,
+  availableTires: [],
+  bestLapTime: 107,
 };
 
 describe("buildPromptMessage", () => {

@@ -1,19 +1,13 @@
 import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import type { TacticalPromptKey } from "../../utils/hudVariantData";
+import type { PromptDef, PromptKey } from "../../utils/dashData";
 import { diagonalStrip, palette, radii, spacing } from "../../ui/theme";
 
-const PROMPTS: { key: TacticalPromptKey; label: string; hint: string }[] = [
-  { key: "BOX_THIS_LAP", label: "BOX?", hint: "plan" },
-  { key: "TYRE_STATUS", label: "TYRES?", hint: "wear and temperature" },
-  { key: "CROSSOVER", label: "CROSSOVER?", hint: "weather" },
-  { key: "REJOIN", label: "REJOIN?", hint: "gaps" },
-];
-
 export interface PromptStripViewProps {
+  prompts: PromptDef[];
   compact?: boolean;
   portrait?: boolean;
-  onPrompt: (key: TacticalPromptKey) => void;
+  onPrompt: (key: PromptKey) => void;
 }
 
 /**
@@ -22,13 +16,15 @@ export interface PromptStripViewProps {
  * once, as the transient banner above this strip.
  */
 export function PromptStripView({
+  prompts,
   compact = false,
   portrait = false,
   onPrompt,
 }: PromptStripViewProps) {
+  if (prompts.length === 0) return null;
   return (
     <View style={[s.strip, portrait && s.stripPortrait]}>
-      {PROMPTS.map((prompt) => (
+      {prompts.map((prompt) => (
         <Pressable
           key={prompt.key}
           accessibilityRole="button"

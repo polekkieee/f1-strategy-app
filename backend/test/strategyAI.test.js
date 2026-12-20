@@ -206,3 +206,67 @@ test("mapProviderError: auth failure -> 503 without leaking details", () => {
   assert.equal(generic.status, 500);
   assert.equal(generic.message, "Failed to generate strategy");
 });
+
+import { suggestAiAdvice, parseQualiContent } from "../strategyAI.js";
+import { sessionProfileForTypeId } from "../sessionProfile.js";
+
+test("quali advice: schema-validated run plan via Groq mock", async () => {
+  const qualiState = {
+    ...state,
+    sessionType: "Qualifying 1",
+    sessionProfile: sessionProfileForTypeId(5),
+    sessionTimeLeft: 420,
+    bestLapTime: 91.2,
+    gridBestLapTimes: Array.from({ length: 15 }, (_, i) => 90 + i * 0.2),
+    carsOnFlyingLap: 3,
+    driverStatus: 0,
+    availableTires: [
+      { visualCompound: "Soft", actualCompound: "C5", wear: 0, usableLife: 5 },
+    ],
+  };
+  const client = {
+    chat: {
+      completions: {
+        create: async (req) => {
+          assert.equal(req.response_format.json_schema.name, "quali_advice");
+          assert.match(req.messages[1].content, /Time left: 7m 0s/);
+          return {
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    action: "OUT_NOW",
+                    inMinutes: 0,
+                    compound: "Soft",
+                    explanation: "track clear, rain later",
+                    confidence: "high",
+                  }),
+                },
+              },
+            ],
+          };
+        },
+      },
+    },
+  };
+  const result = await suggestAiAdvice(qualiState, {
+    provider: "groq",
+    client,
+    env: {},
+  });
+  assert.equal(result.kind, "quali");
+  assert.equal(result.advice.action, "OUT_NOW");
+  assert.throws(() => parseQualiContent('{"action":"FLY"}'));
+});
+
+test("AI advice refuses practice/time-trial honestly (409)", async () => {
+  for (const id of [1, 18, 0]) {
+    await assert.rejects(
+      suggestAiAdvice(
+        { ...state, sessionProfile: sessionProfileForTypeId(id) },
+        { provider: "groq", client: {}, env: {} }
+      ),
+      (error) => error.status === 409
+    );
+  }
+});

@@ -6,10 +6,11 @@ import {
 } from "./telemetryService.js";
 import { initializeWebSocket, broadcast } from "./websocketServer.js";
 import {
-  suggestAiRaceStrategy,
+  suggestAiAdvice,
   isAiConfigured,
   resolveAiProvider,
 } from "./strategyAI.js";
+import { createTriggerEngine, DEFAULT_TRIGGER_SETTINGS } from "./aiTriggers.js";
 import { raceStore } from "./raceStateStore.js";
 
 // Create Express app and HTTP server
@@ -31,11 +32,46 @@ app.get("/health", (req, res) => {
   });
 });
 
-// Generate strategy endpoint
-// ensure cooldown on AI api calls
+// AI advice: manual GENERATE and deterministic triggers share one
+// in-flight/cooldown discipline. Manual always wins: a trigger result
+// that lands after a manual request started is discarded.
 let lastStrategyRequest = 0;
 let strategyInFlight = false;
+let manualGeneration = 0;
+let lastManualAt = 0;
 const COOLDOWN_MS = 15000; // 15 seconds
+const triggerEngine = createTriggerEngine();
+let lastTelemetryAt = 0;
+
+async function runAiAdvice(snapshot) {
+  const result = await suggestAiAdvice(snapshot);
+  const base = {
+    family: snapshot.sessionProfile?.family ?? "unknown",
+    sessionUID: snapshot.sessionUID ?? "",
+    generatedAtLap: snapshot.currentLap,
+    generatedAt: Date.now(),
+  };
+  return result.kind === "quali"
+    ? { ...base, kind: "quali", qualiAdvice: result.advice }
+    : { ...base, kind: "race", strategy: { ...result.plan, ...base } };
+}
+
+// Trigger settings are owned by the mobile app (AsyncStorage) and synced
+// here; defaults live in aiTriggers.js.
+app.post("/api/trigger-settings", (req, res) => {
+  const triggers = req.body?.triggers;
+  if (!triggers || typeof triggers !== "object") {
+    return res
+      .status(400)
+      .json({ error: "Expected { triggers: { key: boolean } }" });
+  }
+  const clean = {};
+  for (const key of Object.keys(DEFAULT_TRIGGER_SETTINGS)) {
+    if (typeof triggers[key] === "boolean") clean[key] = triggers[key];
+  }
+  triggerEngine.setSettings(clean);
+  res.status(200).json({ status: "ok", triggers: triggerEngine.getSettings() });
+});
 
 app.post("/api/generate-strategy", async (req, res) => {
   const wait = COOLDOWN_MS - (Date.now() - lastStrategyRequest);
@@ -45,12 +81,10 @@ app.post("/api/generate-strategy", async (req, res) => {
       .json({ error: "Strategy AI is on cooldown.", retryAfterMs: wait });
   }
   if (!isAiConfigured()) {
-    return res
-      .status(503)
-      .json({
-        error:
-          "Strategy AI is not configured (set GROQ_API_KEY or OPENAI_API_KEY in backend/.env).",
-      });
+    return res.status(503).json({
+      error:
+        "Strategy AI is not configured (set GROQ_API_KEY or OPENAI_API_KEY in backend/.env).",
+    });
   }
   if (strategyInFlight) {
     return res
@@ -64,25 +98,25 @@ app.post("/api/generate-strategy", async (req, res) => {
         "No active session telemetry yet. Start a session in the game first.",
     });
   }
+  if ((raceStore.state.sessionProfile?.aiMode ?? "none") === "none") {
+    return res.status(409).json({
+      error: "AI advice is not available in this session type.",
+    });
+  }
   lastStrategyRequest = Date.now();
+  lastManualAt = Date.now();
+  manualGeneration += 1;
   strategyInFlight = true;
 
   try {
     const snapshot = structuredClone(raceStore.state);
-    const plan = await suggestAiRaceStrategy(snapshot);
-    res.status(200).json({
-      status: "ok",
-      strategy: {
-        ...plan,
-        generatedAtLap: snapshot.currentLap,
-        generatedAt: Date.now(),
-      },
-    });
+    const advice = await runAiAdvice(snapshot);
+    res.status(200).json({ status: "ok", ...advice });
   } catch (error) {
     // Log the message only: provider errors can echo request details.
     console.error("Error generating strategy:", error?.message ?? error);
     lastStrategyRequest = Date.now() - COOLDOWN_MS + 3000; // allow a retry after 3 s
-    const status = [429, 503].includes(error?.status) ? error.status : 500;
+    const status = [409, 429, 503].includes(error?.status) ? error.status : 500;
     res.status(status).json({
       error: status === 500 ? "Failed to generate strategy" : error.message,
       ...(error?.retryAfterMs ? { retryAfterMs: error.retryAfterMs } : {}),
@@ -104,7 +138,38 @@ try {
   let dirty = true;
   raceStore.subscribe(() => {
     dirty = true;
+    lastTelemetryAt = Date.now();
   });
+
+  // Deterministic AI triggers, evaluated on the broadcast cadence.
+  // Advice is pushed over the same WebSocket as telemetry.
+  setInterval(() => {
+    if (!isAiConfigured() || strategyInFlight) return;
+    const trigger = triggerEngine.observe(raceStore.state, {
+      now: Date.now(),
+      lastTelemetryAt,
+      manualBusy: Date.now() - lastManualAt < COOLDOWN_MS,
+    });
+    if (!trigger) return;
+    const generationAtStart = manualGeneration;
+    const snapshot = structuredClone(raceStore.state);
+    strategyInFlight = true;
+    runAiAdvice(snapshot)
+      .then((advice) => {
+        // Manual GENERATE started while this ran: manual wins, drop ours.
+        if (manualGeneration !== generationAtStart) return;
+        broadcast({
+          type: "aiAdvice",
+          payload: { ...advice, trigger: trigger.key, reason: trigger.reason },
+        });
+      })
+      .catch((error) => {
+        console.error("Trigger AI advice failed:", error?.message ?? error);
+      })
+      .finally(() => {
+        strategyInFlight = false;
+      });
+  }, 500);
 
   setInterval(() => {
     if (!dirty) return;

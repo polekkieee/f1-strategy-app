@@ -1,6 +1,7 @@
 import type { RaceState } from "../store/useRaceStore";
 import { parseDamage } from "../store/useRaceStore";
-import type { StrategyPlan } from "../models/strategy";
+import type { QualiAdvice, StrategyPlan } from "../models/strategy";
+import type { SessionFamily } from "../store/useRaceStore";
 import { formatGap, formatLapTime, formatTyreAgeDisplay } from "./format";
 import { formatFuelMargin, getFuelStatus, type FuelStatus } from "./fuel";
 import {
@@ -23,6 +24,8 @@ export type DashRaceInput = RaceState & {
 
 export interface StrategyInput {
   plan: StrategyPlan | null;
+  qualiAdvice?: QualiAdvice | null;
+  adviceReason?: string | null;
   status: "idle" | "loading" | "error";
   error: string | null;
   cooldownUntil: number;
@@ -97,6 +100,9 @@ export interface Verdict {
   generateDisabled: boolean;
   generateLabel: string;
   error: string | null;
+  /** trigger reason ("Safety car deployed") or null for manual advice */
+  reason: string | null;
+  showGenerate: boolean;
 }
 
 const OUTDATED_AFTER_LAPS = 3;
@@ -139,6 +145,8 @@ export function buildVerdict(
       generateDisabled,
       generateLabel,
       error,
+      reason: strategy.adviceReason ?? null,
+      showGenerate: true,
     };
   }
 
@@ -184,6 +192,8 @@ export function buildVerdict(
     generateDisabled,
     generateLabel,
     error,
+    reason: strategy.adviceReason ?? null,
+    showGenerate: true,
   };
 }
 
@@ -467,6 +477,32 @@ export interface DashAlert {
 
 export function buildAlerts(race: DashRaceInput): DashAlert[] {
   const alerts: DashAlert[] = [];
+  const family = race.sessionProfile?.family ?? "unknown";
+  if (family === "qualifying") {
+    const rain = (race.weatherForecast ?? []).find(
+      (f) => f.RainPercentage >= 30 && f.TimeOffsetMinutes <= 10
+    );
+    if (rain) {
+      alerts.push({
+        key: "quali-rain",
+        tone: "warn",
+        badge: "RAIN",
+        text: `${rain.RainPercentage}% RAIN IN ${rain.TimeOffsetMinutes} MIN · RUN WINDOW CLOSING`,
+        assertive: true,
+      });
+    }
+    if (race.sessionTimeLeft > 0 && race.sessionTimeLeft <= 180) {
+      alerts.push({
+        key: "quali-last-chance",
+        tone: "bad",
+        badge: "CLOCK",
+        text: `LAST CHANCE · ${formatClock(race.sessionTimeLeft)} LEFT`,
+        assertive: true,
+      });
+    }
+    return alerts;
+  }
+  if (family !== "race") return alerts;
   getActionablePenalties(race.playerPenalties).forEach((penalty, idx) => {
     const isStopAndGo = penalty.toLowerCase().includes("stop");
     alerts.push({
@@ -507,7 +543,241 @@ export function buildAlerts(race: DashRaceInput): DashAlert[] {
   return alerts;
 }
 
+export interface QualiData {
+  clockText: string;
+  clockTone: "good" | "warn" | "bad" | "neutral";
+  positionText: string;
+  bestText: string;
+  cutText: string;
+  marginText: string;
+  marginTone: "good" | "bad" | "neutral";
+  trafficText: string;
+  setsText: string;
+}
+
+export function formatClock(totalSeconds: number): string {
+  if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) return "—";
+  const m = Math.floor(totalSeconds / 60);
+  const sec = Math.floor(totalSeconds % 60);
+  return `${m}:${String(sec).padStart(2, "0")}`;
+}
+
+export function buildQuali(race: DashRaceInput, hasData: boolean): QualiData {
+  const timeLeft = hasData ? race.sessionTimeLeft : 0;
+  const cutPosition = race.sessionProfile?.cutPosition ?? null;
+  const times = (race.gridBestLapTimes ?? []).filter((t) => t > 0);
+  let cutText = "NO CUT";
+  let marginText = "—";
+  let marginTone: QualiData["marginTone"] = "neutral";
+  if (cutPosition) {
+    if (times.length >= cutPosition) {
+      const cutTime = [...times].sort((a, b) => a - b)[cutPosition - 1];
+      cutText = `CUT P${cutPosition} ${formatLapTime(cutTime)}`;
+      if (race.bestLapTime > 0) {
+        const margin = cutTime - race.bestLapTime;
+        marginText = `${margin >= 0 ? "-" : "+"}${Math.abs(margin).toFixed(3)}s ${margin >= 0 ? "IN" : "OUT"}`;
+        marginTone = margin >= 0 ? "good" : "bad";
+      } else {
+        marginText = "NO TIME SET";
+        marginTone = "bad";
+      }
+    } else {
+      cutText = `CUT P${cutPosition} · ${times.length} TIMES`;
+      marginText = race.bestLapTime > 0 ? "WAITING FOR TIMES" : "NO TIME SET";
+    }
+  }
+  const sets = race.availableTires ?? [];
+  const softSets = sets.filter((t) =>
+    (t.visualCompound || "").toLowerCase().includes("soft")
+  ).length;
+  return {
+    clockText: formatClock(timeLeft),
+    clockTone:
+      timeLeft <= 0
+        ? "neutral"
+        : timeLeft <= 60
+          ? "bad"
+          : timeLeft <= 300
+            ? "warn"
+            : "good",
+    positionText:
+      hasData && race.playerPosition > 0 ? `P${race.playerPosition}` : "P–",
+    bestText: hasData ? formatLapTime(race.bestLapTime) : "--:--.---",
+    cutText,
+    marginText,
+    marginTone,
+    trafficText: hasData ? `${race.carsOnFlyingLap ?? 0} ON FLYING LAPS` : "—",
+    setsText: hasData
+      ? sets.length > 0
+        ? `${sets.length} SETS LEFT${softSets > 0 ? ` · ${softSets} SOFT` : ""}`
+        : "NO SETS LEFT"
+      : "—",
+  };
+}
+
+export interface SectorData {
+  label: string;
+  lastText: string;
+  bestText: string;
+  deltaText: string;
+  deltaTone: "good" | "bad" | "neutral";
+}
+
+export function buildSectors(
+  race: DashRaceInput,
+  hasData: boolean
+): SectorData[] {
+  return [0, 1, 2].map((i) => {
+    const last = hasData ? (race.lastSectorTimes?.[i] ?? 0) : 0;
+    const best = hasData ? (race.bestSectorTimes?.[i] ?? 0) : 0;
+    const delta = last > 0 && best > 0 ? last - best : null;
+    return {
+      label: `S${i + 1}`,
+      lastText: last > 0 ? last.toFixed(3) : "—",
+      bestText: best > 0 ? best.toFixed(3) : "—",
+      deltaText:
+        delta === null ? "—" : `${delta > 0 ? "+" : ""}${delta.toFixed(3)}`,
+      deltaTone:
+        delta === null || delta === 0 ? "neutral" : delta < 0 ? "good" : "bad",
+    };
+  });
+}
+
+export type PromptKey =
+  | "BOX_THIS_LAP"
+  | "TYRE_STATUS"
+  | "CROSSOVER"
+  | "REJOIN"
+  | "OUT_NOW"
+  | "TRAFFIC"
+  | "TYRES_LEFT"
+  | "WEATHER";
+
+export interface PromptDef {
+  key: PromptKey;
+  label: string;
+  hint: string;
+}
+
+/** Prompts per family: never ask what the session cannot answer. */
+export function promptsForFamily(family: SessionFamily): PromptDef[] {
+  switch (family) {
+    case "race":
+      return [
+        { key: "BOX_THIS_LAP", label: "BOX?", hint: "plan" },
+        { key: "TYRE_STATUS", label: "TYRES?", hint: "wear and temperature" },
+        { key: "CROSSOVER", label: "CROSSOVER?", hint: "weather" },
+        { key: "REJOIN", label: "REJOIN?", hint: "gaps" },
+      ];
+    case "qualifying":
+      return [
+        { key: "OUT_NOW", label: "OUT NOW?", hint: "run timing" },
+        { key: "TRAFFIC", label: "TRAFFIC?", hint: "cars on flying laps" },
+        { key: "TYRES_LEFT", label: "TYRES LEFT?", hint: "sets remaining" },
+        { key: "WEATHER", label: "WEATHER?", hint: "rain timing" },
+      ];
+    case "practice":
+    case "time-trial":
+      return [
+        { key: "TYRE_STATUS", label: "TYRES?", hint: "wear and temperature" },
+        { key: "WEATHER", label: "WEATHER?", hint: "rain timing" },
+      ];
+    default:
+      return [];
+  }
+}
+
+const QUALI_HEADLINES: Record<QualiAdvice["action"], string> = {
+  OUT_NOW: "OUT LAP NOW",
+  WAIT: "WAIT",
+  FINAL_RUN: "FINAL RUN",
+  STAY_IN: "STAY IN",
+};
+
+export function buildQualiVerdict(
+  strategy: StrategyInput,
+  connected: boolean,
+  now: number
+): Verdict {
+  const base = buildVerdict({ ...strategy, plan: null }, 0, 0, connected, now);
+  const advice = strategy.qualiAdvice ?? null;
+  if (!advice) {
+    return {
+      ...base,
+      headline: "NO RUN PLAN YET",
+      metaText: "No run plan yet",
+    };
+  }
+  return {
+    ...base,
+    state:
+      advice.action === "OUT_NOW" || advice.action === "FINAL_RUN"
+        ? "urgent"
+        : "stay",
+    headline: QUALI_HEADLINES[advice.action],
+    lapsToGoText:
+      advice.action === "WAIT" && advice.inMinutes > 0
+        ? `IN ${advice.inMinutes} MIN`
+        : advice.action === "FINAL_RUN" && advice.inMinutes > 0
+          ? `IN ${advice.inMinutes} MIN`
+          : null,
+    targetCompound: advice.compound === "Current" ? null : advice.compound,
+    explanation: advice.explanation || null,
+    urgent: advice.action === "OUT_NOW" || advice.action === "FINAL_RUN",
+    generateLabel: base.generateLabel.replace("PLAN", "RUN PLAN"),
+  };
+}
+
+/** Calm verdict for families without AI: honest headline, no generate. */
+export function buildCalmVerdict(
+  family: SessionFamily,
+  race: DashRaceInput,
+  hasData: boolean
+): Verdict {
+  const paceDelta =
+    hasData && race.lastLapTime > 0 && race.bestLapTime > 0
+      ? race.lastLapTime - race.bestLapTime
+      : null;
+  const headline =
+    family === "time-trial"
+      ? paceDelta !== null
+        ? `${paceDelta > 0 ? "+" : ""}${paceDelta.toFixed(3)}s`
+        : "TIME TRIAL"
+      : family === "practice"
+        ? "PRACTICE"
+        : "NO SESSION";
+  return {
+    state: "none",
+    headline,
+    lapsToGoText: null,
+    targetCompound: null,
+    explanation:
+      family === "time-trial"
+        ? paceDelta !== null
+          ? "Last lap vs your best"
+          : "Set a lap to see your delta"
+        : family === "practice"
+          ? "Long-run pace and tyre wear"
+          : "Waiting for session data",
+    metaText: "",
+    outdated: false,
+    urgent: false,
+    gameIdealText: null,
+    cooldownSeconds: 0,
+    loading: false,
+    generateDisabled: true,
+    generateLabel: "",
+    error: null,
+    reason: null,
+    showGenerate: false,
+  };
+}
+
 export interface DashData {
+  family: SessionFamily;
+  prompts: PromptDef[];
+  quali: QualiData;
+  sectors: SectorData[];
   connection: ConnectionState;
   trackText: string;
   sessionText: string;
@@ -537,13 +807,21 @@ export function buildDashData(
     (f) => f.RainPercentage > 0
   );
 
+  const family = race.sessionProfile?.family ?? "unknown";
   return {
+    family,
+    prompts: promptsForFamily(family),
+    quali: buildQuali(race, hasData),
+    sectors: buildSectors(race, hasData),
     connection,
     trackText: hasData && race.trackName ? race.trackName : "—",
     sessionText: hasData && race.sessionType ? race.sessionType : "—",
-    lapText: `LAP ${hasData ? race.currentLap : "–"}/${
-      hasData && race.totalLaps > 0 ? race.totalLaps : "–"
-    }`,
+    lapText:
+      race.sessionProfile?.isTimedSession && hasData && race.sessionTimeLeft > 0
+        ? formatClock(race.sessionTimeLeft)
+        : `LAP ${hasData ? race.currentLap : "–"}/${
+            hasData && race.totalLaps > 0 ? race.totalLaps : "–"
+          }`,
     weatherText: hasData && race.weather ? race.weather.toUpperCase() : "—",
     rainText: !hasData
       ? "—"
@@ -552,13 +830,18 @@ export function buildDashData(
         : "NO RAIN FCST",
     isCompleted: race.sessionStatus?.toLowerCase() === "completed",
     safetyCarActive: getSafetyCarType(race.safetyCarStatus) !== null,
-    verdict: buildVerdict(
-      strategy,
-      race.currentLap,
-      race.pitStopWindowIdealLap,
-      race.isConnected,
-      now
-    ),
+    verdict:
+      family === "race"
+        ? buildVerdict(
+            strategy,
+            race.currentLap,
+            race.pitStopWindowIdealLap,
+            race.isConnected,
+            now
+          )
+        : family === "qualifying"
+          ? buildQualiVerdict(strategy, race.isConnected, now)
+          : buildCalmVerdict(family, race, hasData),
     pace: buildPace(
       race.lastLapTime,
       race.bestLapTime,

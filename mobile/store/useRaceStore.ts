@@ -1,13 +1,42 @@
 import { create } from "zustand";
 
+export type SessionFamily =
+  "practice" | "qualifying" | "race" | "time-trial" | "unknown";
+
+export interface SessionProfile {
+  family: SessionFamily;
+  sessionTypeId: number;
+  cutPosition: number | null;
+  hasPitStops: boolean;
+  hasRivals: boolean;
+  hasFuelStrategy: boolean;
+  isTimedSession: boolean;
+  aiMode: "race" | "quali" | "none";
+}
+
+export const UNKNOWN_SESSION_PROFILE: SessionProfile = {
+  family: "unknown",
+  sessionTypeId: 0,
+  cutPosition: null,
+  hasPitStops: false,
+  hasRivals: false,
+  hasFuelStrategy: false,
+  isTimedSession: false,
+  aiMode: "none",
+};
+
 export interface RaceState {
   timestamp: number;
   sessionStatus: string;
   sessionUID: string;
   trackName: string;
   sessionType: string;
+  sessionProfile: SessionProfile;
+  sessionTimeLeft: number;
+  sessionDuration: number;
   totalLaps: number;
   pitStopWindowIdealLap: number;
+  pitStopWindowLatestLap: number;
   pitStatus: string;
   numPitStopsTaken: number;
   weather: string;
@@ -23,6 +52,11 @@ export interface RaceState {
   lastLapTime: number;
   lapTimeHistory: number[];
   bestLapTime: number;
+  bestSectorTimes: number[];
+  lastSectorTimes: number[];
+  gridBestLapTimes: number[];
+  driverStatus: number;
+  carsOnFlyingLap: number;
   carAheadActualTyreCompound: string;
   carAheadVisualTyreCompound: string;
   carAheadTireCompound: string;
@@ -61,8 +95,12 @@ const initialState: RaceState = {
   sessionUID: "",
   trackName: "",
   sessionType: "",
+  sessionProfile: UNKNOWN_SESSION_PROFILE,
+  sessionTimeLeft: 0,
+  sessionDuration: 0,
   totalLaps: 0,
   pitStopWindowIdealLap: 0,
+  pitStopWindowLatestLap: 0,
   pitStatus: "",
   numPitStopsTaken: 0,
   weather: "",
@@ -78,6 +116,11 @@ const initialState: RaceState = {
   lastLapTime: 0,
   lapTimeHistory: [],
   bestLapTime: 0,
+  bestSectorTimes: [0, 0, 0],
+  lastSectorTimes: [0, 0, 0],
+  gridBestLapTimes: [],
+  driverStatus: -1,
+  carsOnFlyingLap: 0,
   carAheadActualTyreCompound: "",
   carAheadVisualTyreCompound: "",
   carAheadTireCompound: "",
@@ -122,6 +165,9 @@ const ARRAY_KEYS = [
   "carDamage",
   "playerPenalties",
   "availableTires",
+  "bestSectorTimes",
+  "lastSectorTimes",
+  "gridBestLapTimes",
 ] as const;
 
 function syncLegacyCompound<T extends keyof RaceState>(

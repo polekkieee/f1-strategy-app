@@ -2,10 +2,17 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { palette } from "../ui/theme";
 import { buildAlerts, type DashRaceInput } from "../utils/dashData";
-import { collectNodes, findTexts, hasStyleProperty } from "./jsxHelpers";
+import {
+  collectNodes,
+  findTexts,
+  hasStyleProperty,
+  styleObjects,
+} from "./jsxHelpers";
+import { profileForFamily } from "../utils/sessionProfile";
 
 function race(overrides: Partial<DashRaceInput>): DashRaceInput {
   return {
+    sessionProfile: profileForFamily("race"),
     playerPenalties: [],
     safetyCarStatus: "",
     pitStatus: "",
@@ -14,28 +21,27 @@ function race(overrides: Partial<DashRaceInput>): DashRaceInput {
 }
 
 async function overlay(overrides: Partial<DashRaceInput>) {
-  const { AlertOverlayView } = await import(
-    "../components/dash/AlertOverlay"
-  );
-  return AlertOverlayView({ alerts: buildAlerts(race(overrides)) });
+  const { BannerLaneView } = await import("../components/dash/AlertOverlay");
+  return BannerLaneView({ alerts: buildAlerts(race(overrides)) });
 }
 
-describe("Dash alert overlay (penalties / safety car / pitting)", () => {
-  it("returns null when nothing is active (incl. formation lap / time penalties)", async () => {
-    assert.equal(await overlay({}), null);
-    assert.equal(
-      await overlay({ playerPenalties: ["5 sec time penalty", "3 seconds"] }),
-      null
-    );
-    assert.equal(
-      await overlay({ safetyCarStatus: "No Safety Car" }),
-      null
-    );
-    assert.equal(
-      await overlay({ safetyCarStatus: "Formation Lap Safety Car" }),
-      null
-    );
-    assert.equal(await overlay({ pitStatus: "in garage" }), null);
+describe("Dash banner lane (penalties / safety car / pitting)", () => {
+  it("lane stays reserved but empty when nothing is active", async () => {
+    for (const overrides of [
+      {},
+      { playerPenalties: ["5 sec time penalty", "3 seconds"] },
+      { safetyCarStatus: "No Safety Car" },
+      { safetyCarStatus: "Formation Lap Safety Car" },
+      { pitStatus: "in garage" },
+    ]) {
+      const node = await overlay(overrides);
+      assert.ok(node !== null, "lane is always in the layout flow");
+      assert.deepEqual(findTexts(node), [], "empty lane shows no banner");
+      assert.ok(
+        styleObjects(collectNodes(node)).some((s) => s.height === 44),
+        "empty lane keeps its reserved height"
+      );
+    }
   });
 
   it("renders urgent red banners for drive-through and stop-and-go", async () => {
@@ -45,7 +51,9 @@ describe("Dash alert overlay (penalties / safety car / pitting)", () => {
     assert.ok(node !== null);
     const joined = findTexts(node).join(" ").toUpperCase();
     assert.ok(joined.includes("DRIVE THROUGH"));
-    assert.ok(joined.includes("STOP AND GO"));
+    // second penalty waits behind the lane as +N, never stacked
+    assert.ok(!joined.includes("STOP AND GO"));
+    assert.ok(joined.includes("+1"));
     assert.ok(joined.includes("URGENT"));
 
     const nodes = collectNodes(node);
@@ -55,8 +63,11 @@ describe("Dash alert overlay (penalties / safety car / pitting)", () => {
         hasStyleProperty(nodes, "color", palette.bad),
       "actionable penalties are red"
     );
-    // overlay must not shift layout or block taps
-    assert.ok(hasStyleProperty(nodes, "position", "absolute"));
+    // lane is in-flow (never absolute over the CTA) and blocks no taps
+    assert.ok(
+      !styleObjects(nodes).some((s) => s.position === "absolute" && s.zIndex),
+      "banner never overlays the dash"
+    );
     assert.equal(node.props.pointerEvents, "none");
   });
 
@@ -89,16 +100,39 @@ describe("Dash alert overlay (penalties / safety car / pitting)", () => {
     );
   });
 
-  it("orders actionable penalties before safety car before pitting", async () => {
+  it("shows only the top-priority banner, rest as +N", async () => {
     const node = await overlay({
       playerPenalties: ["Drive through"],
       safetyCarStatus: "Full Safety Car",
       pitStatus: "pitting",
     });
     const texts = findTexts(node);
-    const penaltyIdx = texts.findIndex((t) => t.includes("DRIVE THROUGH"));
-    const scIdx = texts.findIndex((t) => t.includes("SAFETY CAR ·"));
-    const pitIdx = texts.findIndex((t) => t.includes("PIT LANE"));
-    assert.ok(penaltyIdx >= 0 && scIdx > penaltyIdx && pitIdx > scIdx);
+    assert.ok(
+      texts.some((t) => t.includes("DRIVE THROUGH")),
+      "penalty wins the lane"
+    );
+    assert.ok(
+      !texts.some((t) => t.includes("SAFETY CAR ·")),
+      "safety car does not stack over the dash"
+    );
+    assert.ok(!texts.some((t) => t.includes("PIT LANE")));
+    assert.ok(texts.includes("+2"), "waiting banners summarised as +N");
+  });
+
+  it("selectBanner: alerts beat radio, radio alone shows, heights per tier", async () => {
+    const { selectBanner, bannerLaneHeight } =
+      await import("../components/dash/AlertOverlay");
+    const alerts = buildAlerts(race({ safetyCarStatus: "Full Safety Car" }));
+    const withAlert = selectBanner(alerts, "Weather now: Clear.");
+    assert.equal(withAlert.alert?.key, "safety-car");
+    assert.equal(withAlert.radio, null);
+    assert.equal(withAlert.extraCount, 1);
+    const radioOnly = selectBanner([], "Weather now: Clear.");
+    assert.equal(radioOnly.alert, null);
+    assert.equal(radioOnly.radio, "Weather now: Clear.");
+    assert.equal(radioOnly.extraCount, 0);
+    assert.equal(bannerLaneHeight({ compact: true, portrait: false }), 40);
+    assert.equal(bannerLaneHeight({ compact: false, portrait: false }), 44);
+    assert.equal(bannerLaneHeight({ compact: false, portrait: true }), 52);
   });
 });

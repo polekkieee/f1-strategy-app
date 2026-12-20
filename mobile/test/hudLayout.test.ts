@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { palette } from "../ui/theme";
 import { buildDashData, type DashRaceInput } from "../utils/dashData";
+import { profileForFamily } from "../utils/sessionProfile";
 import {
   collectNodes,
   countTabularNums,
@@ -20,8 +21,12 @@ function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
     sessionUID: "",
     trackName: "Spa",
     sessionType: "Race",
+    sessionProfile: profileForFamily("race"),
+    sessionTimeLeft: 0,
+    sessionDuration: 0,
     totalLaps: 44,
     pitStopWindowIdealLap: 24,
+    pitStopWindowLatestLap: 28,
     pitStatus: "",
     numPitStopsTaken: 1,
     weather: "Clear",
@@ -37,6 +42,11 @@ function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
     lastLapTime: 107.423,
     lapTimeHistory: [108, 108.1, 107.9, 107.5, 107.4, 107.423],
     bestLapTime: 107,
+    bestSectorTimes: [0, 0, 0],
+    lastSectorTimes: [0, 0, 0],
+    gridBestLapTimes: [],
+    driverStatus: 4,
+    carsOnFlyingLap: 0,
     carAheadActualTyreCompound: "C3",
     carAheadVisualTyreCompound: "Hard",
     carAheadTireCompound: "Hard",
@@ -187,14 +197,14 @@ describe("Dash layout (single primary HUD, ADR-0004)", () => {
       hasStyleProperty(compact, "fontSize", 34),
       "compact verdict 34pt"
     );
-    assert.ok(hasStyleProperty(compact, "paddingHorizontal", 16));
+    assert.ok(hasStyleProperty(compact, "paddingLeft", 16));
 
     const regular = collectNodes(await dashNode({}, { compact: false }));
     assert.ok(
       hasStyleProperty(regular, "fontSize", 44),
       "regular verdict 44pt"
     );
-    assert.ok(hasStyleProperty(regular, "paddingHorizontal", 20));
+    assert.ok(hasStyleProperty(regular, "paddingLeft", 20));
 
     const portraitTexts = findTexts(
       await dashNode({}, { compact: false, portrait: true })
@@ -263,31 +273,52 @@ describe("Dash layout (single primary HUD, ADR-0004)", () => {
     );
   });
 
-  it("radio banner overlays above the prompt strip, not over headers", async () => {
+  it("banner lane is reserved in-flow; CTA never covered or shifted", async () => {
     const { DashView } = await import("../components/dash/Dash");
-    const node = DashView({
+    const base = {
       data: buildDashData(race(), strategy, false, NOW),
       compact: true,
       portrait: false,
-      radioBanner: "Weather now: Clear.",
       onPrompt: () => {},
       onGenerate: () => {},
       onOpenSettings: () => {},
       onOpenSummary: () => {},
+    };
+    const withBanner = DashView({
+      ...base,
+      radioBanner: "Weather now: Clear.",
     });
-    const nodes = collectNodes(node);
-    assert.ok(findTexts(node).includes("Weather now: Clear."));
+    const withoutBanner = DashView({ ...base, radioBanner: null });
+    assert.ok(findTexts(withBanner).includes("Weather now: Clear."));
+    // lane height identical with and without a banner: no CTA jump
+    for (const node of [withBanner, withoutBanner]) {
+      assert.ok(
+        styleObjects(collectNodes(node)).some((s) => s.height === 40),
+        "compact banner lane reserved at 40pt in both states"
+      );
+      // no absolute banner stack anywhere over the dash/CTA
+      assert.ok(
+        !styleObjects(collectNodes(node)).some(
+          (s) => s.position === "absolute" && s.zIndex >= 800
+        ),
+        "no overlay stack over the primary CTA"
+      );
+    }
+    // CTA still rendered and pressable while the banner shows
     assert.ok(
-      styleObjects(nodes).some(
-        (s) => s.position === "absolute" && typeof s.bottom === "number"
-      ),
-      "banner stack is bottom-anchored above the prompts"
+      findPressables(withBanner).length >= 5,
+      "generate CTA + prompts stay tappable during a banner"
     );
+    // portrait: lane reserved too, taller for two-line radio answers
+    const portrait = DashView({
+      ...base,
+      compact: false,
+      portrait: true,
+      radioBanner: "Weather now: Clear.",
+    });
     assert.ok(
-      !styleObjects(nodes).some(
-        (s) => s.position === "absolute" && s.top === 52
-      ),
-      "banner no longer sits over the panel headers"
+      styleObjects(collectNodes(portrait)).some((s) => s.height === 52),
+      "portrait banner lane reserved at 52pt"
     );
   });
 

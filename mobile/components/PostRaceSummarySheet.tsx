@@ -1,5 +1,7 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { LandscapeModal, LANDSCAPE_MODAL_ORIENTATIONS } from "./LandscapeModal";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { sheetPadding, ZERO_INSETS, type EdgeInsets } from "../utils/safeArea";
 import { useShallow } from "zustand/react/shallow";
 import { useRaceStore } from "../store/useRaceStore";
 import { usePostRaceStore } from "../store/usePostRaceStore";
@@ -32,6 +34,8 @@ export interface PostRaceSummaryViewProps {
   trackName?: string;
   sessionType?: string;
   onClose: () => void;
+  /** real device safe-area insets; sheet content padding derives from these */
+  insets?: EdgeInsets;
 }
 
 function renderTyreCorner(label: string, wear: number) {
@@ -58,6 +62,7 @@ export function PostRaceSummaryView({
   trackName,
   sessionType,
   onClose,
+  insets = ZERO_INSETS,
 }: PostRaceSummaryViewProps) {
   const posDisplay = position > 0 ? `P${position}` : "—";
   const lapDisplay =
@@ -73,7 +78,7 @@ export function PostRaceSummaryView({
     >
       <View style={s.backdrop}>
         <Pressable style={s.dismissArea} onPress={onClose} />
-        <View style={s.sheet}>
+        <View style={[s.sheet, sheetPadding(insets)]}>
           <View style={s.header}>
             <View>
               <Text style={s.title}>POST-RACE SUMMARY</Text>
@@ -157,6 +162,7 @@ export function PostRaceSummaryView({
 }
 
 export function PostRaceSummarySheet() {
+  const insets = useSafeAreaInsets();
   const isOpen = usePostRaceStore((s) => s.isSummaryOpen);
   const closeSummary = usePostRaceStore((s) => s.closeSummary);
 
@@ -191,6 +197,7 @@ export function PostRaceSummarySheet() {
       trackName={race.trackName}
       sessionType={race.sessionType}
       onClose={closeSummary}
+      insets={insets}
     />
   );
 }
@@ -216,7 +223,7 @@ const s = StyleSheet.create({
     backgroundColor: palette.panel,
     borderLeftWidth: 1,
     borderColor: palette.border,
-    padding: spacing.xl,
+    // content padding comes from sheetPadding(insets), see SettingsSheet
     justifyContent: "space-between",
   },
   header: {

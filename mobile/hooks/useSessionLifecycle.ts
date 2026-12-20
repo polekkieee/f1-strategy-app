@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useRaceStore } from "../store/useRaceStore";
 import { usePostRaceStore } from "../store/usePostRaceStore";
+import { useStrategyStore } from "../store/useStrategyStore";
 
 export function attachSessionLifecycleObserver(
   raceStore = useRaceStore,
@@ -14,6 +15,12 @@ export function attachSessionLifecycleObserver(
   }
 
   const unsubscribe = raceStore.subscribe((state) => {
+    useStrategyStore
+      .getState()
+      .clearForSession(
+        state.sessionUID ?? "",
+        state.sessionProfile?.family ?? "unknown"
+      );
     const nextStatus = state.sessionStatus || "";
     if (nextStatus !== prevStatus) {
       postRaceStore.getState().handleSessionTransition(prevStatus, nextStatus);

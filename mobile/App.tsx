@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { View, StyleSheet } from "react-native";
 import { StatusBar } from "expo-status-bar";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useKeepAwake } from "expo-keep-awake";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { useTelemetry } from "./hooks/useTelemetry";
@@ -35,9 +36,15 @@ export default function App() {
   const handlePrompt = (promptKey: TacticalPromptKey) => {
     void triggerPromptHaptic();
     const race = useRaceStore.getState();
-    const plan = useStrategyStore.getState().plan;
+    const strategy = useStrategyStore.getState();
     setLastRadio(
-      buildPromptMessage(promptKey, race, plan, race.lastUpdateMs > 0)
+      buildPromptMessage(
+        promptKey,
+        race,
+        strategy.plan,
+        race.lastUpdateMs > 0,
+        strategy.qualiAdvice
+      )
     );
     setRadioVisible(true);
     if (bannerTimer.current) clearTimeout(bannerTimer.current);
@@ -58,15 +65,17 @@ export default function App() {
   }, []);
 
   return (
-    <View style={s.screenContainer}>
-      <Dash
-        radioBanner={radioVisible ? lastRadio : null}
-        onPrompt={handlePrompt}
-      />
-      <SettingsSheet />
-      <PostRaceSummarySheet />
-      <StatusBar style="light" hidden />
-    </View>
+    <SafeAreaProvider>
+      <View style={s.screenContainer}>
+        <Dash
+          radioBanner={radioVisible ? lastRadio : null}
+          onPrompt={handlePrompt}
+        />
+        <SettingsSheet />
+        <PostRaceSummarySheet />
+        <StatusBar style="light" hidden />
+      </View>
+    </SafeAreaProvider>
   );
 }
 

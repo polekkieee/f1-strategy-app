@@ -1,9 +1,8 @@
 import { getHttpUrl } from "../config";
-import { type StrategyPlan, StrategyPlanSchema } from "../models/strategy";
+import { type AiAdvice, AiAdviceSchema } from "../models/strategy";
 
 export type StrategyResult =
-  | { kind: "ok"; plan: StrategyPlan }
-  | { kind: "cooldown"; retryAfterMs: number };
+  { kind: "ok"; advice: AiAdvice } | { kind: "cooldown"; retryAfterMs: number };
 
 export async function requestStrategy(
   signal?: AbortSignal,
@@ -18,5 +17,5 @@ export async function requestStrategy(
     return { kind: "cooldown", retryAfterMs: body.retryAfterMs ?? 15000 };
   }
   if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
-  return { kind: "ok", plan: StrategyPlanSchema.parse(body.strategy) }; // validate, never trust
+  return { kind: "ok", advice: AiAdviceSchema.parse(body) }; // validate, never trust
 }
