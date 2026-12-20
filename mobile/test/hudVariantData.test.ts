@@ -40,6 +40,7 @@ const race: HudVariantRaceInput = {
   carsOnFlyingLap: 2,
   availableTires: [],
   bestLapTime: 107,
+  rejoinProjection: null,
 };
 
 describe("buildPromptMessage", () => {
@@ -92,6 +93,62 @@ describe("buildPromptMessage", () => {
       ),
       /Stay out/
     );
+  });
+
+  it("rejoin and crossover prompts use the backend projection", () => {
+    const withProjection: HudVariantRaceInput = {
+      ...race,
+      rejoinProjection: {
+        assumedPitLossSeconds: 22,
+        gameRejoinPosition: 6,
+        undercutOpportunity: true,
+        gapAheadSeconds: 1.5,
+        paceAssumed: false,
+        scenarios: [
+          {
+            lapsFromNow: 0,
+            rejoinPosition: 6,
+            traffic: "train",
+            trainSize: 3,
+            ahead: {
+              position: 5,
+              compound: "Hard",
+              tyreAgeLaps: 18,
+              numPitStops: 1,
+              yetToStop: false,
+              inPitLane: false,
+              gapSeconds: 1.4,
+            },
+            behind: null,
+            carsAheadYetToStop: 1,
+          },
+          {
+            lapsFromNow: 2,
+            rejoinPosition: 5,
+            traffic: "clean-air",
+            trainSize: 0,
+            ahead: null,
+            behind: null,
+            carsAheadYetToStop: 1,
+          },
+        ],
+      },
+    };
+    const rejoin = buildPromptMessage("REJOIN", withProjection, null, true);
+    assert.match(
+      rejoin,
+      /Box now: rejoin P6, a train of 3 behind P5 on Hard \(18 laps old\)/
+    );
+    assert.match(rejoin, /in 2 laps: rejoin P5, clean air/);
+    assert.match(rejoin, /Undercut window open/);
+    const crossover = buildPromptMessage(
+      "CROSSOVER",
+      withProjection,
+      null,
+      true
+    );
+    assert.match(crossover, /40% rain expected in 10 min/);
+    assert.match(crossover, /Box now: rejoin P6/);
   });
 
   it("crossover and tyre prompts use forecast and rear wear", () => {

@@ -259,6 +259,8 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
       playerPenalties: s.playerPenalties,
       totalPenaltySeconds: s.totalPenaltySeconds,
       availableTires: s.availableTires,
+      rejoinProjection: s.rejoinProjection,
+      gamePitStopRejoinPosition: s.gamePitStopRejoinPosition,
       isConnected: s.isConnected,
       lastUpdateMs: s.lastUpdateMs,
     }))
