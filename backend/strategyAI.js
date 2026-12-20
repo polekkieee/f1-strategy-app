@@ -6,22 +6,98 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
-// Lazy client: a missing OPENAI_API_KEY must not crash the whole backend
-// (telemetry/WS/health should keep working; only the AI feature is off).
-let openai = null;
-export function isAiConfigured() {
-  return Boolean(process.env.OPENAI_API_KEY);
+// AI providers. Groq is preferred when configured: its free plan needs no
+// credit card (key from https://console.groq.com/keys) and is fast enough
+// for a mid-race strategy call. OpenAI remains as a fallback.
+// Precedence: AI_PROVIDER=groq|openai forces a provider; otherwise
+// GROQ_API_KEY wins over OPENAI_API_KEY. No key at all = AI feature off,
+// the rest of the backend (telemetry/WS/health) keeps working.
+export const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
+// Production model on Groq's free plan with strict structured outputs
+// (constrained decoding), per https://console.groq.com/docs/structured-outputs
+export const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
+const GROQ_STRICT_MODELS = new Set([
+  "openai/gpt-oss-20b",
+  "openai/gpt-oss-120b",
+]);
+// Models with best-effort (strict: false) structured outputs on Groq.
+const GROQ_STRUCTURED_MODELS = new Set([
+  ...GROQ_STRICT_MODELS,
+  "openai/gpt-oss-safeguard-20b",
+  "qwen/qwen3.8-27b",
+  "meta-models/muse-spark-open",
+]);
+
+export function resolveAiProvider(env = process.env) {
+  const forced = env.AI_PROVIDER?.trim().toLowerCase();
+  if (forced === "groq") return env.GROQ_API_KEY ? "groq" : null;
+  if (forced === "openai") return env.OPENAI_API_KEY ? "openai" : null;
+  if (env.GROQ_API_KEY) return "groq";
+  if (env.OPENAI_API_KEY) return "openai";
+  return null;
 }
-function getOpenAiClient() {
-  if (!openai) {
-    openai = new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY,
+
+export function isAiConfigured(env = process.env) {
+  return resolveAiProvider(env) !== null;
+}
+
+// Error shape the HTTP layer can map without leaking provider internals,
+// prompts or keys to the mobile client.
+export class AiProviderError extends Error {
+  constructor(message, { status = 500, retryAfterMs } = {}) {
+    super(message);
+    this.name = "AiProviderError";
+    this.status = status;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+export function mapProviderError(error, provider) {
+  if (error instanceof AiProviderError) return error;
+  const status = error?.status ?? error?.response?.status;
+  if (status === 429) {
+    const retryAfter = Number(
+      error?.headers?.["retry-after"] ??
+        error?.response?.headers?.["retry-after"]
+    );
+    return new AiProviderError(
+      provider === "groq"
+        ? "Groq rate limit reached (free plan). Try again shortly."
+        : "Strategy AI rate limit reached. Try again shortly.",
+      {
+        status: 429,
+        retryAfterMs:
+          Number.isFinite(retryAfter) && retryAfter > 0
+            ? retryAfter * 1000
+            : 15000,
+      }
+    );
+  }
+  if (status === 401 || status === 403) {
+    return new AiProviderError(
+      provider === "groq"
+        ? "Groq rejected the API key. Check GROQ_API_KEY in backend/.env."
+        : "Strategy AI rejected the API key. Check OPENAI_API_KEY in backend/.env.",
+      { status: 503 }
+    );
+  }
+  return new AiProviderError("Failed to generate strategy", { status: 500 });
+}
+
+// Lazy clients: a missing key must not crash the whole backend.
+const clients = { groq: null, openai: null };
+function getClient(provider, env = process.env) {
+  if (!clients[provider]) {
+    clients[provider] = new OpenAI({
+      apiKey: provider === "groq" ? env.GROQ_API_KEY : env.OPENAI_API_KEY,
+      ...(provider === "groq" ? { baseURL: GROQ_BASE_URL } : {}),
       timeout: 20_000, // match the mobile client's 20s abort
       maxRetries: 1,
     });
   }
-  return openai;
+  return clients[provider];
 }
+
 const ERS_MAX_JOULES = 4_000_000;
 
 const SuggestRaceStrategyOutput = z.object({
@@ -116,14 +192,122 @@ function sanitize(plan, s) {
   return { ...plan, lapToBox: Math.min(Math.max(plan.lapToBox, min), max) };
 }
 
-export async function suggestAiRaceStrategy(state) {
-  const response = await getOpenAiClient().responses.parse({
-    model: "gpt-4o-mini",
-    input: [
-      { role: "system", content: SYSTEM_PROMPT },
+const STRATEGY_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    lapToBox: { type: "integer" },
+    newTires: {
+      type: "string",
+      enum: ["Soft", "Medium", "Hard", "Inter", "Wet"],
+    },
+    explanation: { type: "string" },
+    confidence: { type: "string", enum: ["low", "medium", "high"] },
+  },
+  required: ["lapToBox", "newTires", "explanation", "confidence"],
+  additionalProperties: false,
+};
+
+export function buildGroqRequest(state, model = DEFAULT_GROQ_MODEL) {
+  const structured = GROQ_STRUCTURED_MODELS.has(model);
+  return {
+    model,
+    messages: [
+      {
+        role: "system",
+        content: structured
+          ? SYSTEM_PROMPT
+          : `${SYSTEM_PROMPT}\nRespond with a single JSON object matching this schema: ${JSON.stringify(STRATEGY_JSON_SCHEMA)}`,
+      },
       { role: "user", content: buildPrompt(state) },
     ],
-    text: { format: zodTextFormat(SuggestRaceStrategyOutput, "strategy") },
-  });
-  return sanitize(response.output_parsed, state);
+    response_format: structured
+      ? {
+          type: "json_schema",
+          json_schema: {
+            name: "strategy",
+            strict: GROQ_STRICT_MODELS.has(model),
+            schema: STRATEGY_JSON_SCHEMA,
+          },
+        }
+      : { type: "json_object" },
+    // gpt-oss reasoning models: keep thinking short for a mid-race call.
+    ...(model.startsWith("openai/gpt-oss")
+      ? { reasoning_effort: "low" }
+      : {}),
+    max_completion_tokens: 1024,
+    temperature: 0.2,
+  };
+}
+
+export function parseStrategyContent(content) {
+  if (!content) throw new Error("AI returned no plan");
+  return SuggestRaceStrategyOutput.parse(JSON.parse(content));
+}
+
+async function suggestWithGroq(state, client, model) {
+  const request = buildGroqRequest(state, model);
+  let lastError;
+  // One repair retry max: strict models should never need it, best-effort
+  // or json_object models occasionally return schema-invalid JSON.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await client.chat.completions.create(
+      attempt === 0
+        ? request
+        : {
+            ...request,
+            messages: [
+              ...request.messages,
+              {
+                role: "user",
+                content:
+                  "Your previous reply was not valid JSON matching the schema. Reply with only the JSON object.",
+              },
+            ],
+          }
+    );
+    try {
+      return parseStrategyContent(response.choices?.[0]?.message?.content);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError ?? new Error("AI returned no plan");
+}
+
+export async function suggestAiRaceStrategy(state, deps = {}) {
+  const env = deps.env ?? process.env;
+  const provider = deps.provider ?? resolveAiProvider(env);
+  if (!provider) {
+    throw new AiProviderError(
+      "Strategy AI is not configured (set GROQ_API_KEY or OPENAI_API_KEY).",
+      { status: 503 }
+    );
+  }
+  const client = deps.client ?? getClient(provider, env);
+  try {
+    const plan =
+      provider === "groq"
+        ? await suggestWithGroq(
+            state,
+            client,
+            deps.model ?? env.GROQ_MODEL ?? DEFAULT_GROQ_MODEL
+          )
+        : SuggestRaceStrategyOutput.parse(
+            (
+              await client.responses.parse({
+                model: deps.model ?? env.OPENAI_MODEL ?? "gpt-4o-mini",
+                input: [
+                  { role: "system", content: SYSTEM_PROMPT },
+                  { role: "user", content: buildPrompt(state) },
+                ],
+                text: {
+                  format: zodTextFormat(SuggestRaceStrategyOutput, "strategy"),
+                },
+              })
+            ).output_parsed
+          );
+    return sanitize(plan, state);
+  } catch (error) {
+    throw mapProviderError(error, provider);
+  }
 }
