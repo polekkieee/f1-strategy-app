@@ -814,7 +814,7 @@ export function buildCalmVerdict(
           : "Set a lap to see your delta"
         : family === "practice"
           ? "Long-run pace and tyre wear"
-          : "Waiting for session data",
+          : "The game sends little data in menus — start the formation lap",
     metaText: "",
     outdated: false,
     urgent: false,
@@ -929,8 +929,13 @@ export function buildDashData(
   now: number
 ): DashData {
   const preStart = isPreStart(race.racePhase);
+  const family = race.sessionProfile?.family ?? "unknown";
   const connection = buildConnection(race.isConnected, race.lastUpdateMs, now, {
-    preStart,
+    // Unknown family = menus/grid before the Session packet: the game
+    // sends little or nothing there (spec: Motion only while the
+    // player is in control), so the long pre-start grace applies too
+    // instead of flickering to STALE seconds after a stray packet.
+    preStart: preStart || family === "unknown",
     gamePaused: race.gamePaused,
   });
   const { hasData } = connection;
@@ -939,7 +944,6 @@ export function buildDashData(
     (f) => f.RainPercentage > 0
   );
 
-  const family = race.sessionProfile?.family ?? "unknown";
   // On the grid the Session packet may not have arrived yet (bursty
   // packets in the strategy menu), leaving family "unknown" while the
   // phase already proves a race grid. The grid state wins over the

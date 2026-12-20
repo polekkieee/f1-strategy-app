@@ -110,10 +110,11 @@ export function DashView({
       <QualiPanel quali={data.quali} compact={compact} />
     ) : data.family === "time-trial" || data.family === "practice" ? (
       <SectorPanel sectors={data.sectors} compact={compact} />
-    ) : data.family === "race" || gridState ? (
-      <RelativePanel relative={data.relative} compact={compact} />
     ) : (
-      <SectorPanel sectors={data.sectors} compact={compact} />
+      // Race, grid-with-unknown-family, and plain unknown: relative
+      // (honest placeholders when empty), never an empty sector panel
+      // pretending this is TT/practice.
+      <RelativePanel relative={data.relative} compact={compact} />
     );
   const showFuel = data.family === "race" || data.family === "practice";
 

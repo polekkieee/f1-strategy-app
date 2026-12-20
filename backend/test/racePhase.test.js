@@ -1,6 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { processPacket } from "../telemetryService.js";
+import {
+  processPacket,
+  recordPacketDiagnostics,
+  getTelemetryDiagnostics,
+  resetTelemetryDiagnostics,
+} from "../telemetryService.js";
 import { createInitialState } from "../raceStateStore.js";
 import { createTriggerEngine } from "../aiTriggers.js";
 import {
@@ -132,5 +137,67 @@ describe("racePhase pre-start detection", () => {
     processPacket(state, createSessionPacket({ m_sessionType: 5 }));
     processPacket(state, lapPacket({ m_currentLapNum: 0, m_resultStatus: 1 }));
     assert.equal(state.racePhase, "none");
+  });
+
+  it("BUTN button events do not count as fresh session data", () => {
+    // Rig 2026-12-21: pressing pause on the grid flashed LIVE on an
+    // empty session. BUTN proves a button press, not data flow.
+    const state = createInitialState();
+    processPacket(
+      state,
+      createEventPacket({
+        m_eventStringCode: "BUTN",
+        m_eventDetails: { buttonStatus: 1 },
+      })
+    );
+    assert.equal(state.packetCount, 0);
+    assert.equal(state.sessionProfile.family, "unknown");
+  });
+
+  it("SSTA after the init burst keeps session identity", () => {
+    const state = raceState();
+    processPacket(state, lapPacket({ m_currentLapNum: 0, m_resultStatus: 1 }));
+    const track = state.trackName;
+    processPacket(
+      state,
+      createEventPacket({ m_eventStringCode: "SSTA", m_eventDetails: {} })
+    );
+    assert.equal(state.trackName, track);
+    assert.equal(state.sessionProfile.family, "race");
+    assert.equal(state.gridPosition, 7);
+    assert.equal(state.racePhase, "grid");
+  });
+
+  it("gamePaused comes from the Session packet body", () => {
+    const state = createInitialState();
+    processPacket(
+      state,
+      createSessionPacket({ m_sessionType: 15, m_gamePaused: 1 })
+    );
+    assert.equal(state.gamePaused, true);
+  });
+
+  it("diagnostics count every packet type and event code", () => {
+    resetTelemetryDiagnostics();
+    recordPacketDiagnostics(createSessionPacket({ m_sessionType: 15 }), 1000);
+    recordPacketDiagnostics(
+      createEventPacket({
+        m_eventStringCode: "BUTN",
+        m_eventDetails: { buttonStatus: 1 },
+      }),
+      2000
+    );
+    const motion = createSessionPacket({});
+    motion.m_header = { ...motion.m_header, m_packetId: 0 };
+    recordPacketDiagnostics(motion, 3000);
+    const d = getTelemetryDiagnostics();
+    assert.equal(d.totalPackets, 3);
+    assert.equal(d.packetsById.SESSION, 1);
+    assert.equal(d.packetsById.EVENT, 1);
+    assert.equal(d.packetsById.MOTION, 1);
+    assert.equal(d.eventCodes.BUTN, 1);
+    assert.equal(d.lastEventCode, "BUTN");
+    assert.ok(d.lastSessionPacketAt);
+    assert.equal(d.lastLapDataAt, null);
   });
 });

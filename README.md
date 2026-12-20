@@ -20,8 +20,7 @@ well within that.
 
 OpenAI still works as a fallback: set `OPENAI_API_KEY` instead (paid). If both
 keys are set, Groq wins unless `AI_PROVIDER=openai` forces OpenAI. With no key
-at all, telemetry and the HUD keep working and only the AI endpoint returns
-503.
+at all, telemetry and the HUD keep working and only the AI endpoint returns 503.
 
 ## Session types & AI triggers
 
@@ -93,3 +92,19 @@ lights out. Freshness no longer relies on the session clock alone
 packets, so "packets flowing, clock frozen" reads as live, while real
 silence from the game still reads as waiting/stale — that part is a
 game limitation PitAI cannot invent data for.
+
+### Grid/menu diagnosis
+
+In the strategy menu the game may send little or nothing: per the spec
+(`other/Data Output from F1 25 v3.pdf`) Motion is only sent while the
+player is in control (p.2-3), Session runs at 2/s and LapData at the
+menu send rate (p.3-5) once transmitting, and a pause press can show
+up as a lone BUTN button event (p.7) — which no longer flashes the
+dash LIVE on an empty session. To see what actually arrives, open
+`GET /health` while sitting on the grid: `telemetry.packetsById`,
+`eventCodes`, `lastSessionPacketAt` and `lastLapDataAt` show whether
+the game is sending session data at all. If only BUTN/EVENT counts
+move, the game is quiet in that menu and data starts with the
+formation lap; check the in-game UDP settings (enabled, broadcast or
+correct IP, port 20777, send rate, format 2025 — spec p.18) if even
+the formation lap stays silent.

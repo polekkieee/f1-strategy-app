@@ -83,7 +83,7 @@ export function createInitialState() {
     // Handled-packet counter: proves the game is sending even when the
     // session clock is frozen pre-start (timestamp stays 0).
     packetCount: 0,
-    gamePaused: false, // header m_gamePaused: paused is not disconnected
+    gamePaused: false, // Session m_gamePaused (network only, spec p.4)
   };
 }
 

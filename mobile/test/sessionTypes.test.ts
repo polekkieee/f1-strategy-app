@@ -204,6 +204,7 @@ describe("dash per session family", () => {
       NOW
     );
     assert.equal(unknown.verdict.headline, "NO SESSION");
+    assert.match(unknown.verdict.explanation ?? "", /formation lap/);
     assert.deepEqual(unknown.prompts, []);
   });
 
