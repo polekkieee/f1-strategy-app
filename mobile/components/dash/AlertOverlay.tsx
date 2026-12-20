@@ -33,76 +33,145 @@ const TONES: Record<
   },
 };
 
-export interface AlertOverlayViewProps {
-  alerts: DashAlert[];
-  /** distance from the top of the dash (below the status strip) */
-  topOffset?: number;
-  /** render in-flow (parent positions the stack) instead of absolute */
-  inline?: boolean;
+/**
+ * Reserved banner lane heights. The lane is always in the layout flow —
+ * empty or not — between the dash area and the prompt strip, so a banner
+ * can never cover the primary CTA (GENERATE/REFRESH PLAN, GENERATE RUN
+ * PLAN) or the headline, and the CTA never jumps when a banner appears
+ * or disappears. Trade-off: the lane always costs this height, even
+ * when empty; in return nothing is ever covered and nothing shifts.
+ * Compact landscape (e.g. 844x390) keeps the lane at one banner line;
+ * portrait can afford two lines for longer radio answers.
+ */
+export function bannerLaneHeight(tier: {
+  compact: boolean;
+  portrait: boolean;
+}): number {
+  if (tier.portrait) return 52;
+  return tier.compact ? 40 : 44;
+}
+
+export interface BannerSelection {
+  /** highest-priority alert to show, if any */
+  alert: DashAlert | null;
+  /** radio answer to show (only when no alert is active) */
+  radio: string | null;
+  /** banners waiting behind the visible one (alerts are pre-sorted) */
+  extraCount: number;
 }
 
 /**
- * Tactical alerts (actionable penalties, SC/VSC, pitting) as an overlay:
- * the layout underneath never shifts when one appears. Taps pass through.
+ * One banner at a time in the lane: alerts first, in the priority order
+ * buildAlerts() already gives them (penalties, then SC/VSC, then
+ * pitting; quali rain, then clock), radio answers only when no alert
+ * is active. The rest is summarised as "+N" instead of stacking.
  */
-export function AlertOverlayView({
+export function selectBanner(
+  alerts: DashAlert[],
+  radioBanner: string | null
+): BannerSelection {
+  if (alerts.length > 0) {
+    return {
+      alert: alerts[0],
+      radio: null,
+      extraCount: alerts.length - 1 + (radioBanner ? 1 : 0),
+    };
+  }
+  return { alert: null, radio: radioBanner, extraCount: 0 };
+}
+
+export interface BannerLaneViewProps {
+  alerts: DashAlert[];
+  /** transient radio answer (null = hidden) */
+  radioBanner?: string | null;
+  compact?: boolean;
+  portrait?: boolean;
+}
+
+/**
+ * The banner lane: a fixed-height slot in the layout flow. Taps pass
+ * through (pointerEvents none) so the CTA and prompt buttons stay
+ * tappable while a banner is visible.
+ */
+export function BannerLaneView({
   alerts,
-  topOffset = 52,
-  inline = false,
-}: AlertOverlayViewProps) {
-  if (alerts.length === 0) return null;
+  radioBanner = null,
+  compact = false,
+  portrait = false,
+}: BannerLaneViewProps) {
+  const { alert, radio, extraCount } = selectBanner(alerts, radioBanner);
+  const height = bannerLaneHeight({ compact, portrait });
+
   return (
     <View
       pointerEvents="none"
-      style={inline ? s.inline : [s.overlay, { top: topOffset }]}
+      accessibilityElementsHidden={!alert && !radio}
+      importantForAccessibility={
+        !alert && !radio ? "no-hide-descendants" : "auto"
+      }
+      style={[s.lane, { height }]}
     >
-      {alerts.map((alert) => {
-        const tone = TONES[alert.tone];
-        return (
+      {alert ? (
+        <View
+          accessibilityLiveRegion={alert.assertive ? "assertive" : "polite"}
+          style={[s.banner, { borderColor: TONES[alert.tone].border }]}
+        >
+          <View style={[s.tint, { backgroundColor: TONES[alert.tone].tint }]} />
           <View
-            key={alert.key}
-            accessibilityLiveRegion={alert.assertive ? "assertive" : "polite"}
-            style={[s.banner, { borderColor: tone.border }]}
+            style={[s.badge, { backgroundColor: TONES[alert.tone].badgeBg }]}
           >
-            <View style={[s.tint, { backgroundColor: tone.tint }]} />
-            <View style={[s.badge, { backgroundColor: tone.badgeBg }]}>
-              <Text style={[s.badgeText, { color: tone.badgeText }]}>
-                {alert.badge}
-              </Text>
-            </View>
-            <Text style={s.text} numberOfLines={1}>
-              {alert.text}
+            <Text style={[s.badgeText, { color: TONES[alert.tone].badgeText }]}>
+              {alert.badge}
             </Text>
           </View>
-        );
-      })}
+          <Text style={s.text} numberOfLines={1}>
+            {alert.text}
+          </Text>
+          {extraCount > 0 ? (
+            <Text style={s.extraCount}>{`+${extraCount}`}</Text>
+          ) : null}
+        </View>
+      ) : radio ? (
+        <View
+          accessibilityLiveRegion="polite"
+          style={[s.banner, s.radioBanner]}
+        >
+          <Text
+            style={[s.text, s.radioText]}
+            numberOfLines={portrait ? 2 : 1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+          >
+            {radio}
+          </Text>
+        </View>
+      ) : null}
     </View>
   );
 }
 
-export const AlertOverlay = memo(AlertOverlayView);
+export const BannerLane = memo(BannerLaneView);
 
 const s = StyleSheet.create({
-  inline: {
-    gap: spacing.sm,
-  },
-  overlay: {
-    position: "absolute",
-    left: spacing.xxl,
-    right: spacing.xxl,
-    gap: spacing.sm,
-    zIndex: 800,
-    elevation: 8,
+  lane: {
+    // fixed height from bannerLaneHeight() at render time; always
+    // reserved so the CTA position never depends on banner state
   },
   banner: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
     borderWidth: 1.5,
     borderRadius: radii.md,
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
+    paddingVertical: spacing.sm,
     backgroundColor: palette.panel,
+    overflow: "hidden",
+  },
+  radioBanner: {
+    backgroundColor: palette.panelRaised,
+    borderColor: palette.accent,
   },
   tint: {
     position: "absolute",
@@ -122,10 +191,22 @@ const s = StyleSheet.create({
   },
   text: {
     flex: 1,
+    minWidth: 0,
     color: palette.text,
     fontSize: 14,
+    lineHeight: 17,
     fontWeight: "900",
     letterSpacing: 0.8,
+    ...tabularNums,
+  },
+  radioText: {
+    fontWeight: "800",
+    textAlign: "center",
+  },
+  extraCount: {
+    color: palette.muted,
+    fontSize: 13,
+    fontWeight: "900",
     ...tabularNums,
   },
 });

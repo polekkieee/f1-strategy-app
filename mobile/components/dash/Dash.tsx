@@ -2,7 +2,6 @@ import { useMemo } from "react";
 import {
   ScrollView,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -27,7 +26,7 @@ import { VerdictPanel } from "./VerdictPanel";
 import { TyrePanel } from "./TyrePanel";
 import { FuelErsPanel } from "./FuelErsPanel";
 import { PromptStrip } from "./PromptStrip";
-import { AlertOverlay } from "./AlertOverlay";
+import { BannerLane } from "./AlertOverlay";
 import { QualiPanel, SectorPanel } from "./SessionPanels";
 
 export interface DashViewProps {
@@ -48,7 +47,10 @@ export interface DashViewProps {
  * The one primary dash (ADR-0004 single canvas). Landscape:
  *   status strip / RELATIVE | VERDICT+pace | TYRES over FUEL·ERS / prompts
  * Portrait: same priority order as a vertical stack, never shrunk.
- * Alerts and the radio banner are overlays — layout never shifts.
+ * Alerts and the radio banner live in a reserved lane in the layout
+ * flow between the dash area and the prompt strip: always present,
+ * fixed height, so a banner can never cover the primary CTA or the
+ * headline and the CTA never jumps when a banner comes or goes.
  */
 export function DashView({
   data,
@@ -63,12 +65,6 @@ export function DashView({
 }: DashViewProps) {
   const stale = data.connection.stale;
   const pad = dashPadding(insets, { compact, portrait });
-  // overlay sits just above the prompt strip, inside the safe area
-  const overlayBottom =
-    pad.paddingBottom +
-    (compact ? 64 : 68) +
-    (compact ? spacing.xs : spacing.md) +
-    spacing.sm;
 
   const statusStrip = (
     <StatusStrip
@@ -79,6 +75,15 @@ export function DashView({
       compact={compact}
       onOpenSettings={onOpenSettings}
       onOpenSummary={onOpenSummary}
+    />
+  );
+
+  const bannerLane = (
+    <BannerLane
+      alerts={data.alerts}
+      radioBanner={radioBanner}
+      compact={compact}
+      portrait={portrait}
     />
   );
 
@@ -135,22 +140,8 @@ export function DashView({
             </View>
           ) : null}
         </ScrollView>
+        {bannerLane}
         {promptStrip}
-        <View
-          style={[
-            s.overlayStack,
-            s.overlayStackPortrait,
-            { left: pad.paddingLeft, right: pad.paddingRight },
-          ]}
-          pointerEvents="none"
-        >
-          <AlertOverlay alerts={data.alerts} inline />
-          {radioBanner ? (
-            <View style={s.radioBanner} accessibilityLiveRegion="polite">
-              <Text style={s.radioBannerText}>{radioBanner}</Text>
-            </View>
-          ) : null}
-        </View>
       </View>
     );
   }
@@ -184,25 +175,8 @@ export function DashView({
           ) : null}
         </View>
       </View>
+      {bannerLane}
       {promptStrip}
-      <View
-        style={[
-          s.overlayStack,
-          {
-            left: pad.paddingLeft,
-            right: pad.paddingRight,
-            bottom: overlayBottom,
-          },
-        ]}
-        pointerEvents="none"
-      >
-        <AlertOverlay alerts={data.alerts} inline />
-        {radioBanner ? (
-          <View style={s.radioBanner} accessibilityLiveRegion="polite">
-            <Text style={s.radioBannerText}>{radioBanner}</Text>
-          </View>
-        ) : null}
-      </View>
     </View>
   );
 }
@@ -351,30 +325,6 @@ const s = StyleSheet.create({
   staleDim: {
     // 0.55 still read as live-bright on device; stale must look stale
     opacity: 0.42,
-  },
-  overlayStack: {
-    position: "absolute",
-    gap: spacing.sm,
-    zIndex: 900,
-    elevation: 8,
-  },
-  overlayStackPortrait: {
-    // left/right come from the safe-area padding at render time
-    top: 64,
-  },
-  radioBanner: {
-    backgroundColor: palette.panelRaised,
-    borderWidth: 1.5,
-    borderColor: palette.accent,
-    borderRadius: radii.md,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.lg,
-  },
-  radioBannerText: {
-    color: palette.text,
-    fontSize: 14,
-    fontWeight: "800",
-    textAlign: "center",
   },
   colRelative: {
     flex: 1.05,
