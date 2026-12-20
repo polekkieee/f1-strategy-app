@@ -9,16 +9,11 @@ import { findPressables, findTexts } from "./jsxHelpers";
 const NOW = 1_700_000_000_000;
 
 async function statusStrip(sessionStatus: string, onOpenSummary = () => {}) {
-  const { StatusStripView } = await import(
-    "../components/dash/StatusStrip"
-  );
+  const { StatusStripView } = await import("../components/dash/StatusStrip");
   return StatusStripView({
     connection: buildConnection(true, NOW, NOW),
-    trackText: "Silverstone",
-    sessionText: "Race",
     lapText: "LAP 52/52",
-    weatherText: "CLEAR",
-    rainText: "NO RAIN FCST",
+    rainText: null,
     isCompleted: sessionStatus.toLowerCase() === "completed",
     onOpenSettings: () => {},
     onOpenSummary,
@@ -34,6 +29,7 @@ describe("StatusStrip post-race summary action & lifecycle", () => {
       trackName: "Silverstone",
       sessionType: "Race",
       sessionStatus: "active",
+      sessionUID: "",
       playerPosition: 2,
       currentLap: 52,
       totalLaps: 52,
@@ -71,18 +67,13 @@ describe("StatusStrip post-race summary action & lifecycle", () => {
   });
 
   it("connection pill labels disconnected/waiting/stale/live and opens settings", async () => {
-    const { StatusStripView } = await import(
-      "../components/dash/StatusStrip"
-    );
+    const { StatusStripView } = await import("../components/dash/StatusStrip");
     let settingsOpened = 0;
     const render = (connection: ReturnType<typeof buildConnection>) =>
       StatusStripView({
         connection,
-        trackText: "—",
-        sessionText: "—",
         lapText: "LAP –/–",
-        weatherText: "—",
-        rainText: "—",
+        rainText: null,
         isCompleted: false,
         onOpenSettings: () => {
           settingsOpened += 1;
@@ -127,7 +118,9 @@ describe("StatusStrip post-race summary action & lifecycle", () => {
       usePostRaceStore.getState().openSummary
     );
     assert.ok(
-      !findTexts(node).some((t) => t.toUpperCase().includes("POST-RACE SUMMARY"))
+      !findTexts(node).some((t) =>
+        t.toUpperCase().includes("POST-RACE SUMMARY")
+      )
     );
 
     useRaceStore.getState().updateTelemetry({ sessionStatus: "completed" });

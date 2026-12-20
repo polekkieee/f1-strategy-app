@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import {
   ScrollView,
   StyleSheet,
+  Text,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -11,11 +12,7 @@ import { useSettingsStore } from "../../store/useSettingsStore";
 import { useStrategyStore } from "../../store/useStrategyStore";
 import { usePostRaceStore } from "../../store/usePostRaceStore";
 import { useNow } from "../../hooks/useNow";
-import {
-  buildDashData,
-  dashTier,
-  type DashData,
-} from "../../utils/dashData";
+import { buildDashData, dashTier, type DashData } from "../../utils/dashData";
 import type { TacticalPromptKey } from "../../utils/hudVariantData";
 import { palette, radii, spacing } from "../../ui/theme";
 import { StatusStrip } from "./StatusStrip";
@@ -30,7 +27,8 @@ export interface DashViewProps {
   data: DashData;
   compact: boolean;
   portrait: boolean;
-  lastRadio: string | null;
+  /** transient radio answer banner (null = hidden) */
+  radioBanner?: string | null;
   onPrompt: (key: TacticalPromptKey) => void;
   onGenerate: () => void;
   onOpenSettings: () => void;
@@ -47,7 +45,7 @@ export function DashView({
   data,
   compact,
   portrait,
-  lastRadio,
+  radioBanner = null,
   onPrompt,
   onGenerate,
   onOpenSettings,
@@ -58,11 +56,8 @@ export function DashView({
   const statusStrip = (
     <StatusStrip
       connection={data.connection}
-      trackText={data.trackText}
-      sessionText={data.sessionText}
       lapText={data.lapText}
-      weatherText={data.weatherText}
-      rainText={data.rainText}
+      rainText={data.rainText.includes("% RAIN") ? data.rainText : null}
       isCompleted={data.isCompleted}
       compact={compact}
       onOpenSettings={onOpenSettings}
@@ -71,12 +66,7 @@ export function DashView({
   );
 
   const promptStrip = (
-    <PromptStrip
-      lastRadio={lastRadio}
-      compact={compact}
-      portrait={portrait}
-      onPrompt={onPrompt}
-    />
+    <PromptStrip compact={compact} portrait={portrait} onPrompt={onPrompt} />
   );
 
   if (portrait) {
@@ -110,7 +100,17 @@ export function DashView({
           </View>
         </ScrollView>
         {promptStrip}
-        <AlertOverlay alerts={data.alerts} topOffset={64} />
+        <View
+          style={[s.overlayStack, s.overlayStackPortrait]}
+          pointerEvents="none"
+        >
+          <AlertOverlay alerts={data.alerts} inline />
+          {radioBanner ? (
+            <View style={s.radioBanner} accessibilityLiveRegion="polite">
+              <Text style={s.radioBannerText}>{radioBanner}</Text>
+            </View>
+          ) : null}
+        </View>
       </View>
     );
   }
@@ -145,18 +145,31 @@ export function DashView({
         </View>
       </View>
       {promptStrip}
-      <AlertOverlay alerts={data.alerts} topOffset={compact ? 48 : 56} />
+      <View
+        style={[
+          s.overlayStack,
+          compact ? s.overlayStackCompact : s.overlayStackLandscape,
+        ]}
+        pointerEvents="none"
+      >
+        <AlertOverlay alerts={data.alerts} inline />
+        {radioBanner ? (
+          <View style={s.radioBanner} accessibilityLiveRegion="polite">
+            <Text style={s.radioBannerText}>{radioBanner}</Text>
+          </View>
+        ) : null}
+      </View>
     </View>
   );
 }
 
 export interface DashProps {
-  lastRadio: string | null;
+  radioBanner?: string | null;
   onPrompt: (key: TacticalPromptKey) => void;
 }
 
 /** Thin store-connected container (CODING_STANDARDS §6). */
-export function Dash({ lastRadio, onPrompt }: DashProps) {
+export function Dash({ radioBanner, onPrompt }: DashProps) {
   const { width, height } = useWindowDimensions();
   const { portrait, compact } = dashTier(width, height);
   const now = useNow();
@@ -165,6 +178,7 @@ export function Dash({ lastRadio, onPrompt }: DashProps) {
     useShallow((s) => ({
       timestamp: s.timestamp,
       sessionStatus: s.sessionStatus,
+      sessionUID: s.sessionUID,
       trackName: s.trackName,
       sessionType: s.sessionType,
       totalLaps: s.totalLaps,
@@ -227,9 +241,7 @@ export function Dash({ lastRadio, onPrompt }: DashProps) {
     }))
   );
   const generate = useStrategyStore((s) => s.generate);
-  const showActualCompound = useSettingsStore(
-    (s) => s.showActualTyreCompound
-  );
+  const showActualCompound = useSettingsStore((s) => s.showActualTyreCompound);
   const openSettings = useSettingsStore((s) => s.openSettings);
   const openSummary = usePostRaceStore((s) => s.openSummary);
 
@@ -243,7 +255,7 @@ export function Dash({ lastRadio, onPrompt }: DashProps) {
       data={data}
       compact={compact}
       portrait={portrait}
-      lastRadio={lastRadio}
+      radioBanner={radioBanner}
       onPrompt={onPrompt}
       onGenerate={() => void generate()}
       onOpenSettings={openSettings}
@@ -290,7 +302,45 @@ const s = StyleSheet.create({
     padding: spacing.xs,
   },
   staleDim: {
-    opacity: 0.55,
+    // 0.55 still read as live-bright on device; stale must look stale
+    opacity: 0.42,
+  },
+  overlayStack: {
+    position: "absolute",
+    gap: spacing.sm,
+    zIndex: 900,
+    elevation: 8,
+  },
+  overlayStackLandscape: {
+    // just above the prompt strip (68pt + root padding/gaps): banners
+    // never cover panel headers or the verdict headline, layout never shifts
+    left: spacing.xxl,
+    right: spacing.xxl,
+    bottom: 92,
+  },
+  overlayStackCompact: {
+    left: spacing.xl,
+    right: spacing.xl,
+    bottom: 76,
+  },
+  overlayStackPortrait: {
+    left: spacing.lg,
+    right: spacing.lg,
+    top: 64,
+  },
+  radioBanner: {
+    backgroundColor: palette.panelRaised,
+    borderWidth: 1.5,
+    borderColor: palette.accent,
+    borderRadius: radii.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
+  },
+  radioBannerText: {
+    color: palette.text,
+    fontSize: 14,
+    fontWeight: "800",
+    textAlign: "center",
   },
   colRelative: {
     flex: 1.05,

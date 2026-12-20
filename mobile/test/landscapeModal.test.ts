@@ -48,7 +48,7 @@ describe("LandscapeModal & Orientation Safety Guardrail (ADR-0004)", () => {
     }) as any;
 
     assert.equal(node.props.visible, true);
-    assert.equal(node.props.animationType, "slide");
+    assert.equal(node.props.animationType, "fade");
     assert.deepEqual(
       node.props.supportedOrientations,
       LANDSCAPE_MODAL_ORIENTATIONS

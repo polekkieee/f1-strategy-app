@@ -37,6 +37,8 @@ export interface AlertOverlayViewProps {
   alerts: DashAlert[];
   /** distance from the top of the dash (below the status strip) */
   topOffset?: number;
+  /** render in-flow (parent positions the stack) instead of absolute */
+  inline?: boolean;
 }
 
 /**
@@ -46,12 +48,13 @@ export interface AlertOverlayViewProps {
 export function AlertOverlayView({
   alerts,
   topOffset = 52,
+  inline = false,
 }: AlertOverlayViewProps) {
   if (alerts.length === 0) return null;
   return (
     <View
       pointerEvents="none"
-      style={[s.overlay, { top: topOffset }]}
+      style={inline ? s.inline : [s.overlay, { top: topOffset }]}
     >
       {alerts.map((alert) => {
         const tone = TONES[alert.tone];
@@ -80,6 +83,9 @@ export function AlertOverlayView({
 export const AlertOverlay = memo(AlertOverlayView);
 
 const s = StyleSheet.create({
+  inline: {
+    gap: spacing.sm,
+  },
   overlay: {
     position: "absolute",
     left: spacing.xxl,

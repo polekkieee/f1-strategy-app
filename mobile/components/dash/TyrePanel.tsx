@@ -15,6 +15,36 @@ import {
 } from "../../ui/theme";
 import { CompoundChipView, PanelView } from "./Panel";
 
+/**
+ * One temperature indication per corner: a band-coloured dot while the
+ * carcass temp sits in the 85–100°C window, the number itself only when
+ * it falls outside it. No SURF/CARC label rows.
+ */
+function TempIndication({
+  corner,
+  hasData,
+}: {
+  corner: TyreCorner;
+  hasData: boolean;
+}) {
+  if (!hasData) return <View style={s.tempDot} />;
+  const temp = Math.round(corner.innerTemp || 0);
+  const color = getTyreTempColor(corner.innerTemp);
+  if (temp >= 85 && temp <= 100) {
+    return <View style={[s.tempDot, { backgroundColor: color }]} />;
+  }
+  return (
+    <Text
+      style={[s.tempOut, { color }]}
+      numberOfLines={1}
+      adjustsFontSizeToFit
+      minimumFontScale={0.75}
+    >
+      {`${temp}°`}
+    </Text>
+  );
+}
+
 export function TyreCornerView({
   corner,
   hasData,
@@ -27,6 +57,13 @@ export function TyreCornerView({
   const wearColor = hasData ? getTyreWearColor(corner.wear) : palette.muted;
   return (
     <View
+      accessibilityLabel={
+        hasData
+          ? `${corner.label} tyre ${formatTyreWear(corner.wear)} worn, ` +
+            `surface ${Math.round(corner.surfaceTemp || 0)} degrees, ` +
+            `carcass ${Math.round(corner.innerTemp || 0)} degrees`
+          : `${corner.label} tyre, no data`
+      }
       style={[
         s.corner,
         compact && s.cornerCompact,
@@ -34,48 +71,22 @@ export function TyreCornerView({
       ]}
     >
       <View style={s.cornerHead}>
-        <Text style={s.cornerLabel}>
-          {corner.isWorst ? `${corner.label} · WORST` : corner.label}
+        <Text style={s.cornerLabel} numberOfLines={1}>
+          {corner.label}
         </Text>
-        <Text
-          style={[
-            s.wear,
-            compact && s.wearCompact,
-            corner.isWorst && s.wearWorst,
-            { color: wearColor },
-          ]}
-        >
-          {hasData ? formatTyreWear(corner.wear) : "—"}
-        </Text>
+        <TempIndication corner={corner} hasData={hasData} />
       </View>
-      <View style={s.tempRow}>
-        <Text style={s.tempLabel}>SURF</Text>
-        <Text
-          style={[
-            s.temp,
-            {
-              color: hasData
-                ? getTyreTempColor(corner.surfaceTemp)
-                : palette.muted,
-            },
-          ]}
-        >
-          {hasData ? `${Math.round(corner.surfaceTemp || 0)}°C` : "—"}
-        </Text>
-        <Text style={s.tempLabel}>CARC</Text>
-        <Text
-          style={[
-            s.temp,
-            {
-              color: hasData
-                ? getTyreTempColor(corner.innerTemp)
-                : palette.muted,
-            },
-          ]}
-        >
-          {hasData ? `${Math.round(corner.innerTemp || 0)}°C` : "—"}
-        </Text>
-      </View>
+      <Text
+        style={[
+          s.wear,
+          compact && s.wearCompact,
+          corner.isWorst && s.wearWorst,
+          { color: wearColor },
+        ]}
+        numberOfLines={1}
+      >
+        {hasData ? formatTyreWear(corner.wear) : "—"}
+      </Text>
     </View>
   );
 }
@@ -85,14 +96,14 @@ export interface TyrePanelViewProps {
   compact?: boolean;
 }
 
-/** Right zone (top): compound chip + stint age, worst tyre big, 2×2 mini. */
+/**
+ * Right zone (top), radicaal rustig: compound chip + stint age, then the
+ * 2×2 wear grid with the worst corner ringed and biggest. No header,
+ * no WORST row, no temperature label rows.
+ */
 export function TyrePanelView({ tyres, compact = false }: TyrePanelViewProps) {
-  const worstColor = tyres.hasData
-    ? getTyreWearColor(tyres.worst.wear)
-    : palette.muted;
   return (
     <PanelView
-      title="TYRES"
       compact={compact}
       right={
         <View style={s.headRight}>
@@ -101,22 +112,6 @@ export function TyrePanelView({ tyres, compact = false }: TyrePanelViewProps) {
         </View>
       }
     >
-      {!compact && (
-      <View style={s.worstRow}>
-        <Text style={s.worstLabel}>
-          {`WORST ${tyres.hasData ? tyres.worst.label : "—"}`}
-        </Text>
-        <Text
-          style={[
-            s.worstValue,
-            compact && s.worstValueCompact,
-            { color: worstColor },
-          ]}
-        >
-          {tyres.hasData ? formatTyreWear(tyres.worst.wear) : "—"}
-        </Text>
-      </View>
-      )}
       <View style={s.grid}>
         {tyres.corners.map((corner) => (
           <TyreCornerView
@@ -145,23 +140,6 @@ const s = StyleSheet.create({
     fontWeight: "800",
     ...tabularNums,
   },
-  worstRow: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    justifyContent: "space-between",
-    marginBottom: spacing.sm,
-  },
-  worstLabel: {
-    ...typeScale.labelCompact,
-    color: palette.muted,
-  },
-  worstValue: {
-    ...typeScale.primary,
-    ...tabularNums,
-  },
-  worstValueCompact: {
-    ...typeScale.primaryCompact,
-  },
   grid: {
     flex: 1,
     flexDirection: "row",
@@ -169,13 +147,16 @@ const s = StyleSheet.create({
     gap: spacing.sm,
   },
   corner: {
-    width: "48.5%",
+    // basis + shrink so two corners + gap always fit the panel width
+    flexBasis: "48%",
     flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 0,
     borderWidth: 1,
     borderColor: palette.border,
     borderRadius: radii.md,
     backgroundColor: palette.bg,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: spacing.sm,
     paddingVertical: spacing.sm,
     justifyContent: "center",
     gap: spacing.xxs,
@@ -186,38 +167,34 @@ const s = StyleSheet.create({
   cornerHead: {
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "baseline",
+    alignItems: "center",
+    gap: spacing.xs,
   },
   cornerLabel: {
     ...typeScale.labelCompact,
     color: palette.muted,
   },
+  tempDot: {
+    width: 8,
+    height: 8,
+    borderRadius: radii.pill,
+    backgroundColor: palette.border,
+  },
+  tempOut: {
+    fontSize: 12,
+    fontWeight: "900",
+    flexShrink: 1,
+    ...tabularNums,
+  },
   wear: {
-    fontSize: 18,
+    fontSize: 22,
     fontWeight: "900",
     ...tabularNums,
   },
   wearCompact: {
-    fontSize: 16,
-  },
-  wearWorst: {
     fontSize: 20,
   },
-  tempRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-  },
-  tempLabel: {
-    color: palette.faint,
-    fontSize: 9,
-    fontWeight: "800",
-    letterSpacing: 0.5,
-  },
-  temp: {
-    fontSize: 12,
-    fontWeight: "800",
-    minWidth: 36,
-    ...tabularNums,
+  wearWorst: {
+    fontSize: 26,
   },
 });

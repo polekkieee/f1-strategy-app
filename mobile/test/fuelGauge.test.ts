@@ -1,9 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import {
-  formatFuelMargin,
-  getFuelThreshold,
-} from "../utils/fuel";
+import { formatFuelMargin, getFuelThreshold } from "../utils/fuel";
 import { colors } from "../ui/theme";
 import { buildFuelErs } from "../utils/dashData";
 import {
@@ -42,51 +39,58 @@ describe("FuelErsPanelView presentation", () => {
     return styleObjects(nodes).some((s) => s.color === expected);
   }
 
-  it("renders margin, status badge and colour per threshold, plus ERS", async () => {
-    const { FuelErsPanelView } = await import(
-      "../components/dash/FuelErsPanel"
-    );
+  it("renders margin and colour per threshold, no badge/scale labels", async () => {
+    const { FuelErsPanelView } =
+      await import("../components/dash/FuelErsPanel");
     const render = (margin: number, ers = 2_000_000) =>
       FuelErsPanelView({ fuelErs: buildFuelErs(margin, ers, true) });
 
     const neg = render(-0.6);
-    assert.ok(findTexts(neg).includes("FUEL MARGIN"));
     assert.ok(findTexts(neg).includes("-0.6 laps"));
-    assert.ok(findTexts(neg).includes("DEFICIT"));
     assert.ok(hasStyleColor(collectNodes(neg), colors.bad));
 
     const zero = render(0.0);
     assert.ok(findTexts(zero).includes("+0.0 laps"));
-    assert.ok(findTexts(zero).includes("CAUTION"));
     assert.ok(hasStyleColor(collectNodes(zero), colors.warn));
 
     const caution = render(0.4);
     assert.ok(findTexts(caution).includes("+0.4 laps"));
-    assert.ok(findTexts(caution).includes("CAUTION"));
     assert.ok(hasStyleColor(collectNodes(caution), colors.warn));
 
     const safe = render(1.8);
     assert.ok(findTexts(safe).includes("+1.8 laps"));
-    assert.ok(findTexts(safe).includes("SURPLUS"));
     assert.ok(hasStyleColor(collectNodes(safe), colors.good));
 
-    // gauge scale + ERS bar
-    for (const label of ["-2.0", "0.0", "+0.5", "+2.0", "ERS", "50%"]) {
-      assert.ok(findTexts(safe).includes(label), `label ${label}`);
+    // radicaal rustig: no badge, scale labels or ERS text at 50%
+    for (const label of [
+      "FUEL MARGIN",
+      "DEFICIT",
+      "CAUTION",
+      "SURPLUS",
+      "-2.0",
+      "0.0",
+      "+0.5",
+      "+2.0",
+      "ERS",
+      "50%",
+    ]) {
+      assert.ok(!findTexts(safe).includes(label), `no label ${label}`);
     }
+    // ERS percentage only appears when low
+    const lowErs = render(1.8, 400_000);
+    assert.ok(findTexts(lowErs).includes("10%"), "low ERS shows percentage");
     assert.ok(countTabularNums(collectNodes(neg)) >= 1, "tabular numerals");
   });
 
   it("renders placeholders without telemetry and reacts to store updates", async () => {
-    const { FuelErsPanelView } = await import(
-      "../components/dash/FuelErsPanel"
-    );
+    const { FuelErsPanelView } =
+      await import("../components/dash/FuelErsPanel");
     const { useRaceStore } = await import("../store/useRaceStore");
 
     const empty = FuelErsPanelView({
       fuelErs: buildFuelErs(1.8, 2_000_000, false),
     });
-    assert.ok(findTexts(empty).includes("NO DATA"));
+    assert.ok(findTexts(empty).includes("—"));
     assert.ok(!findTexts(empty).some((t) => t.includes("laps")));
 
     let observedFuel: number | null = null;

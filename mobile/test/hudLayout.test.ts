@@ -17,6 +17,7 @@ function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
   return {
     timestamp: 1,
     sessionStatus: "active",
+    sessionUID: "",
     trackName: "Spa",
     sessionType: "Race",
     totalLaps: 44,
@@ -95,7 +96,6 @@ async function dashNode(
     data: buildDashData(race(overrides), strategy, false, NOW),
     compact: view.compact ?? true,
     portrait: view.portrait ?? false,
-    lastRadio: null,
     onPrompt: () => {},
     onGenerate: () => {},
     onOpenSettings: () => {},
@@ -110,28 +110,40 @@ describe("Dash layout (single primary HUD, ADR-0004)", () => {
     for (const expected of [
       "LIVE",
       "LAP 14/44",
-      "RELATIVE",
       "P3",
       "-2.340",
       "+1.020",
-      "PITAI · NEXT ACTION",
       "BOX LAP 18",
       "Undercut the car ahead",
-      "LAST VS BEST",
       "+0.423s",
-      "TYRES",
-      "RR · WORST",
-      "FUEL · ERS",
       "+0.8 laps",
-      "50%",
       "BOX?",
       "TYRES?",
       "CROSSOVER?",
       "REJOIN?",
-      "LAST RADIO",
       "SETTINGS",
     ]) {
       assert.ok(texts.includes(expected), `dash must show ${expected}`);
+    }
+    // radicaal rustig: headers, sublabels and chatter are gone
+    for (const gone of [
+      "RELATIVE",
+      "PITAI · NEXT ACTION",
+      "LAST VS BEST",
+      "TYRES",
+      "FUEL · ERS",
+      "LAST RADIO",
+      "PLAN",
+      "WEAR · TEMP",
+      "WEATHER",
+      "GAPS",
+      "SURF",
+      "CARC",
+      "Spa",
+      "NO RAIN FCST",
+      "50%",
+    ]) {
+      assert.ok(!texts.includes(gone), `dash must not show ${gone}`);
     }
     assert.ok(!texts.includes("POST-RACE SUMMARY"));
   });
@@ -143,7 +155,6 @@ describe("Dash layout (single primary HUD, ADR-0004)", () => {
       data: buildDashData(race(), strategy, false, NOW),
       compact: true,
       portrait: false,
-      lastRadio: null,
       onPrompt: (key) => fired.push(key),
       onGenerate: () => {},
       onOpenSettings: () => {},
@@ -172,27 +183,39 @@ describe("Dash layout (single primary HUD, ADR-0004)", () => {
 
   it("compact tier shrinks type/padding; portrait stacks in priority order", async () => {
     const compact = collectNodes(await dashNode({}, { compact: true }));
-    assert.ok(hasStyleProperty(compact, "fontSize", 34), "compact verdict 34pt");
+    assert.ok(
+      hasStyleProperty(compact, "fontSize", 34),
+      "compact verdict 34pt"
+    );
     assert.ok(hasStyleProperty(compact, "paddingHorizontal", 16));
 
     const regular = collectNodes(await dashNode({}, { compact: false }));
-    assert.ok(hasStyleProperty(regular, "fontSize", 44), "regular verdict 44pt");
+    assert.ok(
+      hasStyleProperty(regular, "fontSize", 44),
+      "regular verdict 44pt"
+    );
     assert.ok(hasStyleProperty(regular, "paddingHorizontal", 20));
 
     const portraitTexts = findTexts(
       await dashNode({}, { compact: false, portrait: true })
     );
-    const order = ["BOX LAP 18", "RELATIVE", "TYRES", "FUEL · ERS", "BOX?"];
+    const order = ["BOX LAP 18", "P3", "+0.8 laps", "BOX?"];
     const indexes = order.map((t) => portraitTexts.indexOf(t));
-    assert.ok(indexes.every((i) => i >= 0), "portrait shows every zone");
-    assert.deepEqual(indexes, [...indexes].sort((a, b) => a - b));
+    assert.ok(
+      indexes.every((i) => i >= 0),
+      "portrait shows every zone"
+    );
+    assert.deepEqual(
+      indexes,
+      [...indexes].sort((a, b) => a - b)
+    );
   });
 
   it("dims the main area when stale and frames it amber under safety car", async () => {
     const stale = collectNodes(
       await dashNode({ isConnected: false, lastUpdateMs: NOW - 60_000 })
     );
-    assert.ok(hasStyleProperty(stale, "opacity", 0.55), "stale dash dims");
+    assert.ok(hasStyleProperty(stale, "opacity", 0.42), "stale dash dims hard");
     assert.ok(
       findTexts(await dashNode({ isConnected: false })).some((t) =>
         t.includes("DISCONNECTED")
@@ -211,6 +234,60 @@ describe("Dash layout (single primary HUD, ADR-0004)", () => {
         (s) => s.borderWidth !== undefined && Number(s.borderWidth) >= 1.5
       ),
       "safety car frame is high-visibility (>=1.5pt)"
+    );
+  });
+
+  it("layout regressions: AHEAD one line, prompts share width, temps fit", async () => {
+    const nodes = collectNodes(await dashNode({ playerPosition: 0 }));
+    const ahead = nodes.find((n) => n.children === "AHEAD");
+    assert.ok(ahead, "no position yet shows AHEAD label");
+    assert.equal(ahead.props.numberOfLines, 1, "AHEAD must not wrap");
+    assert.ok(
+      styleObjects([ahead]).some((s) => s.width >= 64),
+      "AHEAD column wide enough for one line"
+    );
+    const promptStyles = styleObjects(nodes).filter(
+      (s) => s.minHeight >= 64 && s.flexBasis === 0
+    );
+    assert.ok(
+      promptStyles.length >= 4,
+      "all four prompts (incl. REJOIN?) share the strip equally"
+    );
+    assert.ok(
+      !styleObjects(nodes).some((s) => s.minWidth === 36),
+      "tyre temps carry no minWidth floor that overflows the card"
+    );
+    assert.ok(
+      !findTexts(await dashNode({ playerPosition: 1 })).includes("AHEAD"),
+      "empty ahead slot collapses while P1"
+    );
+  });
+
+  it("radio banner overlays above the prompt strip, not over headers", async () => {
+    const { DashView } = await import("../components/dash/Dash");
+    const node = DashView({
+      data: buildDashData(race(), strategy, false, NOW),
+      compact: true,
+      portrait: false,
+      radioBanner: "Weather now: Clear.",
+      onPrompt: () => {},
+      onGenerate: () => {},
+      onOpenSettings: () => {},
+      onOpenSummary: () => {},
+    });
+    const nodes = collectNodes(node);
+    assert.ok(findTexts(node).includes("Weather now: Clear."));
+    assert.ok(
+      styleObjects(nodes).some(
+        (s) => s.position === "absolute" && typeof s.bottom === "number"
+      ),
+      "banner stack is bottom-anchored above the prompts"
+    );
+    assert.ok(
+      !styleObjects(nodes).some(
+        (s) => s.position === "absolute" && s.top === 52
+      ),
+      "banner no longer sits over the panel headers"
     );
   });
 

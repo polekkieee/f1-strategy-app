@@ -67,7 +67,7 @@ export function PostRaceSummaryView({
   return (
     <LandscapeModal
       visible={isOpen}
-      animationType="slide"
+      animationType="fade"
       supportedOrientations={LANDSCAPE_MODAL_ORIENTATIONS}
       onRequestClose={onClose}
     >
@@ -197,7 +197,11 @@ export function PostRaceSummarySheet() {
 
 const s = StyleSheet.create({
   backdrop: {
-    flex: 1,
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
     flexDirection: "row",
     backgroundColor: palette.scrim,
   },
@@ -208,6 +212,7 @@ const s = StyleSheet.create({
     width: 440,
     maxWidth: "88%",
     height: "100%",
+    alignSelf: "stretch",
     backgroundColor: palette.panel,
     borderLeftWidth: 1,
     borderColor: palette.border,

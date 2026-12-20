@@ -12,11 +12,7 @@ import {
   dashTier,
   type DashRaceInput,
 } from "../utils/dashData";
-import {
-  compoundLetter,
-  contrastRatio,
-  palette,
-} from "../ui/theme";
+import { compoundLetter, contrastRatio, palette } from "../ui/theme";
 import { triggerPromptHaptic } from "../services/haptics";
 import { useSettingsStore } from "../store/useSettingsStore";
 
@@ -26,6 +22,7 @@ function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
   return {
     timestamp: 1,
     sessionStatus: "active",
+    sessionUID: "",
     trackName: "Spa",
     sessionType: "Race",
     totalLaps: 44,
@@ -94,7 +91,10 @@ const plan = {
 
 describe("dash mapper: connection", () => {
   it("classifies disconnected / waiting / stale / live", () => {
-    assert.equal(buildConnection(false, NOW, NOW).label, "DISCONNECTED · TAP TO CONFIGURE");
+    assert.equal(
+      buildConnection(false, NOW, NOW).label,
+      "DISCONNECTED · TAP TO CONFIGURE"
+    );
     assert.equal(buildConnection(true, 0, NOW).kind, "waiting");
     assert.equal(buildConnection(true, NOW - 5000, NOW).label, "STALE 5s");
     assert.equal(buildConnection(true, NOW - 1000, NOW).kind, "live");
@@ -104,7 +104,12 @@ describe("dash mapper: connection", () => {
 });
 
 describe("dash mapper: verdict", () => {
-  const strategy = { plan, status: "idle" as const, error: null, cooldownUntil: 0 };
+  const strategy = {
+    plan,
+    status: "idle" as const,
+    error: null,
+    cooldownUntil: 0,
+  };
 
   it("headlines the next action with laps-to-go and target compound", () => {
     const v = buildVerdict(strategy, 14, 24, true, NOW);
@@ -119,7 +124,10 @@ describe("dash mapper: verdict", () => {
 
   it("marks urgent inside 2 laps and outdated after 3 laps / missed window", () => {
     assert.equal(buildVerdict(strategy, 16, 0, true, NOW).state, "urgent");
-    assert.equal(buildVerdict(strategy, 18, 0, true, NOW).headline, "BOX THIS LAP");
+    assert.equal(
+      buildVerdict(strategy, 18, 0, true, NOW).headline,
+      "BOX THIS LAP"
+    );
     const missed = buildVerdict(strategy, 19, 0, true, NOW);
     assert.equal(missed.headline, "WAS LAP 18");
     assert.equal(missed.outdated, true);
@@ -129,23 +137,37 @@ describe("dash mapper: verdict", () => {
   it("handles no plan, no more stops, cooldown and disconnected", () => {
     const none = buildVerdict(
       { plan: null, status: "idle", error: null, cooldownUntil: 0 },
-      14, 0, true, NOW
+      14,
+      0,
+      true,
+      NOW
     );
     assert.equal(none.headline, "NO PLAN YET");
     assert.equal(none.generateLabel, "GENERATE PLAN");
 
     const stay = buildVerdict(
-      { ...strategy, plan: { ...plan, lapToBox: 0 } }, 14, 0, true, NOW
+      { ...strategy, plan: { ...plan, lapToBox: 0 } },
+      14,
+      0,
+      true,
+      NOW
     );
     assert.equal(stay.headline, "NO MORE STOPS");
     assert.equal(stay.targetCompound, null);
 
     const cooling = buildVerdict(
-      { ...strategy, cooldownUntil: NOW + 9000 }, 14, 0, true, NOW
+      { ...strategy, cooldownUntil: NOW + 9000 },
+      14,
+      0,
+      true,
+      NOW
     );
     assert.equal(cooling.generateLabel, "WAIT 9s");
     assert.equal(cooling.generateDisabled, true);
-    assert.equal(buildVerdict(strategy, 14, 0, false, NOW).generateDisabled, true);
+    assert.equal(
+      buildVerdict(strategy, 14, 0, false, NOW).generateDisabled,
+      true
+    );
   });
 });
 
@@ -229,7 +251,10 @@ describe("dash mapper: relative / tyres / fuel-ers / alerts", () => {
         pitStatus: "pitting",
       })
     );
-    assert.deepEqual(alerts.map((a) => a.key), ["penalty-0", "safety-car", "pitting"]);
+    assert.deepEqual(
+      alerts.map((a) => a.key),
+      ["penalty-0", "safety-car", "pitting"]
+    );
     assert.match(alerts[0].text, /DRIVE THROUGH PENALTY/);
     assert.match(alerts[1].text, /VIRTUAL SAFETY CAR/);
     assert.match(alerts[2].text, /PIT LANE · SPEED LIMITER ACTIVE/);
@@ -261,12 +286,22 @@ describe("dash mapper: relative / tyres / fuel-ers / alerts", () => {
 describe("design tokens", () => {
   it("every text colour clears 4.5:1 on bg and panel", () => {
     const textColours = [
-      palette.text, palette.muted, palette.faint, palette.accent,
-      palette.good, palette.warn, palette.bad, palette.purple, palette.blue,
+      palette.text,
+      palette.muted,
+      palette.faint,
+      palette.accent,
+      palette.good,
+      palette.warn,
+      palette.bad,
+      palette.purple,
+      palette.blue,
     ];
     for (const colour of textColours) {
       assert.ok(contrastRatio(colour, palette.bg) >= 4.5, `${colour} on bg`);
-      assert.ok(contrastRatio(colour, palette.panel) >= 4.5, `${colour} on panel`);
+      assert.ok(
+        contrastRatio(colour, palette.panel) >= 4.5,
+        `${colour} on panel`
+      );
     }
     assert.ok(contrastRatio(palette.onAccent, palette.accent) >= 4.5);
     assert.ok(contrastRatio(palette.onWarn, palette.warn) >= 4.5);
@@ -288,8 +323,12 @@ describe("prompt haptics", () => {
   it("fires only when haptic alerts are enabled", async () => {
     const calls: string[] = [];
     const backend = {
-      notificationAsync: async () => { calls.push("notification"); },
-      impactAsync: async () => { calls.push("impact"); },
+      notificationAsync: async () => {
+        calls.push("notification");
+      },
+      impactAsync: async () => {
+        calls.push("impact");
+      },
     };
     useSettingsStore.setState({ enableHapticAlerts: true });
     await triggerPromptHaptic(backend);

@@ -74,7 +74,22 @@ function checkGridIndexBounds(index, cars) {
   return index >= 0 && index < cars.length ? cars[index].playerIndex : -1;
 }
 
+function packetSessionUID(packet) {
+  const uid = packet?.m_header?.m_sessionUID;
+  return uid === undefined || uid === null || uid === 0 || uid === 0n
+    ? ""
+    : String(uid);
+}
+
 function handleSession(state, sessionData) {
+  // A new sessionUID means a new session even when no SSTA event arrived
+  // (e.g. entering Time Trial after a finished race): never inherit the
+  // retained "completed" state (ADR-0003) or the old session's data.
+  const uid = packetSessionUID(sessionData);
+  if (uid && state.sessionUID && uid !== state.sessionUID) {
+    resetState(state);
+  }
+  if (uid) state.sessionUID = uid;
   state.timestamp = getPacketTimestamp(sessionData);
   state.trackName = F1_25_HELPERS.getTrackName(sessionData.m_trackId);
   state.sessionType = F1_25_HELPERS.getSessionTypeName(
@@ -283,6 +298,7 @@ function handleEvent(state, eventData) {
     case "SSTA": // Session Started
       resetState(state);
       state.sessionStatus = "active";
+      state.sessionUID = packetSessionUID(eventData);
       break;
     case "SEND": // Session Ended
       state.sessionStatus = "completed";
@@ -349,6 +365,18 @@ export function processPacket(state, packet) {
 }
 
 function dispatchPacket(state, packet) {
+  // Same guard for non-session packets arriving first in a new session:
+  // retained end-of-session state must not leak into live driving.
+  const uid = packetSessionUID(packet);
+  if (
+    uid &&
+    state.sessionUID &&
+    uid !== state.sessionUID &&
+    state.sessionStatus === "completed"
+  ) {
+    resetState(state);
+    state.sessionUID = uid;
+  }
   switch (packet.m_header.m_packetId) {
     case PACKET_IDS.SESSION:
       handleSession(state, packet);

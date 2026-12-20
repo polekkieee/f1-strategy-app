@@ -16,7 +16,8 @@ import {
  * strip next to the label — the motorsport shape language of the dash.
  */
 export interface PanelViewProps {
-  title: string;
+  /** optional: the calm dash carries no panel headers */
+  title?: string;
   accent?: string;
   right?: ReactNode;
   compact?: boolean;
@@ -34,11 +35,17 @@ export function PanelView({
 }: PanelViewProps) {
   return (
     <View style={[s.panel, compact && s.panelCompact, style]}>
-      <View style={s.header}>
-        <View style={[diagonalStrip, { backgroundColor: accent }]} />
-        <Text style={[s.title, compact && s.titleCompact]}>{title}</Text>
-        <View style={s.headerRight}>{right}</View>
-      </View>
+      {(title || right) && (
+        <View style={s.header}>
+          {title ? (
+            <>
+              <View style={[diagonalStrip, { backgroundColor: accent }]} />
+              <Text style={[s.title, compact && s.titleCompact]}>{title}</Text>
+            </>
+          ) : null}
+          <View style={s.headerRight}>{right}</View>
+        </View>
+      )}
       {children}
     </View>
   );

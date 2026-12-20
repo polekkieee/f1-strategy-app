@@ -48,22 +48,39 @@ describe("TyrePanelView presentation", () => {
     });
     const texts = findTexts(node);
 
-    assert.ok(texts.includes("TYRES"));
+    assert.ok(!texts.includes("TYRES"), "no panel header");
     assert.ok(texts.includes("S"), "soft compound chip letter");
-    assert.ok(texts.includes("(C4) · 12 LAPS"), "actual grade + age, no redundant name");
-    assert.ok(texts.includes("WORST RR"), "worst tyre labelled");
-    assert.ok(texts.filter((t) => t === "72%").length >= 2, "worst wear big + in grid");
+    assert.ok(
+      texts.includes("(C4) · 12 LAPS"),
+      "actual grade + age, no redundant name"
+    );
+    assert.ok(
+      !texts.some((t) => t.includes("WORST")),
+      "worst is ringed, not labelled"
+    );
+    assert.ok(texts.includes("72%"), "worst wear in grid");
 
-    for (const label of ["LF", "RF", "LR"]) {
+    for (const label of ["LF", "RF", "LR", "RR"]) {
       assert.ok(texts.includes(label), `corner ${label}`);
     }
-    assert.ok(texts.includes("RR · WORST"));
     for (const wear of ["15%", "18%", "24%"]) {
       assert.ok(texts.includes(wear), `wear ${wear}`);
     }
-    // surface + carcass temperatures per corner
-    for (const temp of ["92°C", "95°C", "102°C", "104°C", "76°C", "78°C", "108°C", "110°C"]) {
-      assert.ok(texts.includes(temp), `temp ${temp}`);
+    // one temp indication per corner: number only outside 85-100 window,
+    // no SURF/CARC label rows and no in-window numbers
+    for (const temp of ["104°", "78°", "110°"]) {
+      assert.ok(texts.includes(temp), `out-of-window temp ${temp}`);
+    }
+    for (const gone of [
+      "SURF",
+      "CARC",
+      "92°C",
+      "95°",
+      "102°C",
+      "76°",
+      "108°",
+    ]) {
+      assert.ok(!texts.includes(gone), `no ${gone}`);
     }
 
     const nodes = collectNodes(node);

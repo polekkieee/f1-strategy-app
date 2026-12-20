@@ -10,25 +10,28 @@ import {
 } from "../../ui/theme";
 import { CompoundChipView, PanelView } from "./Panel";
 
-function RivalRow({
-  row,
-  compact,
-}: {
-  row: RelativeRow;
-  compact: boolean;
-}) {
+function RivalRow({ row, compact }: { row: RelativeRow; compact: boolean }) {
   return (
     <View style={s.rivalRow}>
-      <Text style={[s.rivalPos, compact && s.rivalPosCompact]}>
+      <Text
+        style={[s.rivalPos, compact && s.rivalPosCompact]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.7}
+      >
         {row.positionText}
       </Text>
-      <Text style={[s.gap, compact && s.gapCompact]}>{row.gapText}</Text>
-      <View style={s.rivalMeta}>
-        <View style={s.rivalTyre}>
-          <CompoundChipView compound={row.compound} size="sm" />
-          <Text style={s.age}>{row.ageText ?? "—"}</Text>
-        </View>
-        <Text style={s.rivalLap}>{row.lastLapText}</Text>
+      <Text
+        style={[s.gap, compact && s.gapCompact]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.7}
+      >
+        {row.gapText}
+      </Text>
+      <View style={s.rivalTyre}>
+        <CompoundChipView compound={row.compound} size="sm" />
+        <Text style={s.age}>{row.ageText ?? "—"}</Text>
       </View>
     </View>
   );
@@ -39,40 +42,38 @@ export interface RelativePanelViewProps {
   compact?: boolean;
 }
 
-/** Left zone: relative only (car ahead, you, car behind) — no tower. */
+/**
+ * Left zone, radicaal rustig: position + gap + compound/age only.
+ * No header, no last-lap placeholders, no stops footer; an empty slot
+ * (ahead while P1) collapses so filled rows get the space. Damage /
+ * penalty signal only appears while it is active.
+ */
 export function RelativePanelView({
   relative,
   compact = false,
 }: RelativePanelViewProps) {
   const { ahead, you, behind } = relative;
   return (
-    <PanelView title="RELATIVE" compact={compact}>
-      <RivalRow row={ahead} compact={compact} />
+    <PanelView compact={compact}>
+      {!ahead.empty && <RivalRow row={ahead} compact={compact} />}
 
       <View style={[s.youRow, compact && s.youRowCompact]}>
         <Text style={[s.youPos, compact && s.youPosCompact]}>
           {you.positionText}
         </Text>
-        <View style={s.youMeta}>
-          <Text style={s.youLabel}>YOU</Text>
-          <View style={s.rivalTyre}>
-            <CompoundChipView compound={you.compound} size="sm" />
-            <Text style={s.age}>{you.ageText ?? "—"}</Text>
-          </View>
-          <Text style={s.youLap}>{you.lastLapText}</Text>
+        <View style={s.rivalTyre}>
+          <CompoundChipView compound={you.compound} size="sm" />
+          <Text style={s.age}>{you.ageText ?? "—"}</Text>
         </View>
       </View>
 
       <RivalRow row={behind} compact={compact} />
 
-      <View style={s.footer}>
-        <Text style={s.stops}>{relative.stopsText}</Text>
-        {relative.signalText ? (
-          <Text style={s.signal} numberOfLines={1}>
-            {relative.signalText}
-          </Text>
-        ) : null}
-      </View>
+      {relative.signalText ? (
+        <Text style={s.signal} numberOfLines={1}>
+          {relative.signalText}
+        </Text>
+      ) : null}
     </PanelView>
   );
 }
@@ -86,19 +87,23 @@ const s = StyleSheet.create({
     alignItems: "center",
     gap: spacing.md,
     minHeight: 44,
+    paddingHorizontal: spacing.xs,
   },
   rivalPos: {
-    width: 52,
+    // "AHEAD"/"BEHIND" must fit on one line (was wrapping as AHE/AD)
+    width: 72,
+    flexShrink: 0,
     color: palette.muted,
     ...typeScale.secondary,
     ...tabularNums,
   },
   rivalPosCompact: {
     ...typeScale.secondaryCompact,
-    width: 46,
+    width: 64,
   },
   gap: {
     flex: 1,
+    minWidth: 0,
     color: palette.text,
     ...typeScale.primary,
     ...tabularNums,
@@ -106,11 +111,8 @@ const s = StyleSheet.create({
   gapCompact: {
     ...typeScale.primaryCompact,
   },
-  rivalMeta: {
-    alignItems: "flex-end",
-    gap: spacing.xxs,
-  },
   rivalTyre: {
+    flexShrink: 0,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
@@ -122,15 +124,11 @@ const s = StyleSheet.create({
     minWidth: 28,
     ...tabularNums,
   },
-  rivalLap: {
-    color: palette.muted,
-    fontSize: 12,
-    fontWeight: "700",
-    ...tabularNums,
-  },
   youRow: {
+    flex: 1.2,
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
     gap: spacing.lg,
     backgroundColor: palette.panelRaised,
     borderLeftWidth: 3,
@@ -153,41 +151,12 @@ const s = StyleSheet.create({
     ...typeScale.positionCompact,
     lineHeight: 46,
   },
-  youMeta: {
-    flex: 1,
-    alignItems: "flex-end",
-    gap: spacing.xs,
-  },
-  youLabel: {
-    ...typeScale.labelCompact,
-    color: palette.accent,
-  },
-  youLap: {
-    color: palette.text,
-    fontSize: 14,
-    fontWeight: "800",
-    ...tabularNums,
-  },
-  footer: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.lg,
-    borderTopWidth: 1,
-    borderTopColor: palette.border,
-    paddingTop: spacing.sm,
-    minHeight: 24,
-  },
-  stops: {
-    ...typeScale.labelCompact,
-    color: palette.muted,
-    ...tabularNums,
-  },
   signal: {
-    flex: 1,
     color: palette.bad,
     fontSize: 12,
     fontWeight: "900",
     letterSpacing: 0.4,
+    paddingTop: spacing.sm,
     ...tabularNums,
   },
 });

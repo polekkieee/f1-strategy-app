@@ -53,7 +53,7 @@ export function SettingsSheetView({
   return (
     <LandscapeModal
       visible={isOpen}
-      animationType="slide"
+      animationType="fade"
       supportedOrientations={LANDSCAPE_MODAL_ORIENTATIONS}
       onRequestClose={onClose}
     >
@@ -239,7 +239,13 @@ export function SettingsSheet() {
 
 const s = StyleSheet.create({
   backdrop: {
-    flex: 1,
+    // pinned to the full modal frame: the sheet is a right slide-over at
+    // full height, never a bottom strip with content below the fold
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
     flexDirection: "row",
     backgroundColor: palette.scrim,
     justifyContent: "flex-end",
@@ -251,6 +257,7 @@ const s = StyleSheet.create({
     width: 440,
     maxWidth: "88%",
     height: "100%",
+    alignSelf: "stretch",
     backgroundColor: palette.panel,
     borderLeftWidth: 1,
     borderColor: palette.border,

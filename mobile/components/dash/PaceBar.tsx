@@ -21,30 +21,41 @@ export interface PaceBarViewProps {
 }
 
 /**
- * Honest pace readout: last completed lap vs personal best (there is no
- * live delta in the telemetry), plus a 3-lap trend. Labelled as such.
- * Bar: centre = best, left/green = faster, right/red = slower (±2s).
+ * Pace as one number + bar (last lap vs best; no live delta exists).
+ * Rendered only when there is real data — no placeholder dashes, no
+ * LAST/BEST/TREND label row. Trend appears only when it exists.
  */
 export function PaceBarView({ pace, compact = false }: PaceBarViewProps) {
+  if (pace.deltaSeconds === null) return null;
   const tone = TONE_COLORS[pace.deltaTone];
   const fillPercent = Math.abs(pace.barFraction) * 50;
+  const hasTrend = pace.trendText !== "TREND —";
 
   return (
-    <View style={[s.root, compact && s.rootCompact]}>
+    <View
+      style={[s.root, compact && s.rootCompact]}
+      accessibilityLabel={`Pace ${pace.deltaText} versus best lap`}
+    >
       <View style={s.headRow}>
-        <Text style={[s.label, compact && s.labelCompact]}>
-          LAST VS BEST
-        </Text>
         <Text
           style={[s.delta, compact && s.deltaCompact, { color: tone }]}
+          numberOfLines={1}
         >
           {pace.deltaText}
         </Text>
+        {hasTrend ? (
+          <Text
+            style={[s.trend, { color: TONE_COLORS[pace.trendTone] }]}
+            numberOfLines={1}
+          >
+            {pace.trendText}
+          </Text>
+        ) : null}
       </View>
 
       <View style={s.track}>
         <View style={s.centreMarker} />
-        {pace.deltaSeconds !== null && pace.barFraction !== 0 && (
+        {pace.barFraction !== 0 && (
           <View
             style={[
               s.fill,
@@ -55,14 +66,6 @@ export function PaceBarView({ pace, compact = false }: PaceBarViewProps) {
             ]}
           />
         )}
-      </View>
-
-      <View style={s.metaRow}>
-        <Text style={s.meta}>LAST {pace.lastText}</Text>
-        <Text style={s.meta}>BEST {pace.bestText}</Text>
-        <Text style={[s.meta, { color: TONE_COLORS[pace.trendTone] }]}>
-          {pace.trendText}
-        </Text>
       </View>
     </View>
   );
@@ -81,13 +84,7 @@ const s = StyleSheet.create({
     flexDirection: "row",
     alignItems: "baseline",
     justifyContent: "space-between",
-  },
-  label: {
-    ...typeScale.label,
-    color: palette.muted,
-  },
-  labelCompact: {
-    ...typeScale.labelCompact,
+    gap: spacing.md,
   },
   delta: {
     ...typeScale.primary,
@@ -96,8 +93,14 @@ const s = StyleSheet.create({
   deltaCompact: {
     ...typeScale.primaryCompact,
   },
+  trend: {
+    fontSize: 12,
+    fontWeight: "800",
+    letterSpacing: 0.4,
+    ...tabularNums,
+  },
   track: {
-    height: 10,
+    height: 8,
     backgroundColor: palette.panelRaised,
     borderRadius: radii.sm,
     position: "relative",
@@ -116,17 +119,5 @@ const s = StyleSheet.create({
     position: "absolute",
     top: 0,
     bottom: 0,
-  },
-  metaRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    gap: spacing.md,
-  },
-  meta: {
-    color: palette.muted,
-    fontSize: 12,
-    fontWeight: "800",
-    letterSpacing: 0.4,
-    ...tabularNums,
   },
 });

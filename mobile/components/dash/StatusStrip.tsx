@@ -11,11 +11,9 @@ import {
 
 export interface StatusStripViewProps {
   connection: ConnectionState;
-  trackText: string;
-  sessionText: string;
   lapText: string;
-  weatherText: string;
-  rainText: string;
+  /** shown only when rain is actually forecast; null hides weather */
+  rainText: string | null;
   isCompleted: boolean;
   compact?: boolean;
   onOpenSettings: () => void;
@@ -23,16 +21,13 @@ export interface StatusStripViewProps {
 }
 
 /**
- * Permanent top strip (~40pt): connection, track/session, lap, weather.
- * The connection pill and SETTINGS are the settings entry points; the
- * post-race summary button only exists once the session is completed.
+ * Minimal top strip, radicaal rustig: connection, lap, settings.
+ * Track/session/weather chatter is gone; weather only appears when
+ * rain is forecast. Post-race summary only once completed.
  */
 export function StatusStripView({
   connection,
-  trackText,
-  sessionText,
   lapText,
-  weatherText,
   rainText,
   isCompleted,
   compact = false,
@@ -62,21 +57,23 @@ export function StatusStripView({
       >
         <View style={[s.dot, { backgroundColor: dot }]} />
         <Text
-          style={[s.status, compact && s.statusCompact, isAlert && s.statusAlert]}
+          style={[
+            s.status,
+            compact && s.statusCompact,
+            isAlert && s.statusAlert,
+          ]}
           numberOfLines={1}
         >
           {connection.label}
         </Text>
       </Pressable>
 
-      <Text style={[s.mid, compact && s.midCompact]} numberOfLines={1}>
-        {trackText} · {sessionText}
-      </Text>
-
       <View style={s.right}>
-        <Text style={[s.weather, compact && s.midCompact]} numberOfLines={1}>
-          {weatherText} · {rainText}
-        </Text>
+        {rainText ? (
+          <Text style={s.rain} numberOfLines={1}>
+            {rainText}
+          </Text>
+        ) : null}
         <Text style={[s.lap, compact && s.lapCompact]}>{lapText}</Text>
         {isCompleted && (
           <Pressable
@@ -131,7 +128,12 @@ const s = StyleSheet.create({
     backgroundColor: palette.badTint,
     borderColor: palette.bad,
   },
-  dot: { width: 10, height: 10, borderRadius: radii.pill, marginRight: spacing.md },
+  dot: {
+    width: 10,
+    height: 10,
+    borderRadius: radii.pill,
+    marginRight: spacing.md,
+  },
   status: {
     ...typeScale.label,
     color: palette.text,
@@ -143,21 +145,11 @@ const s = StyleSheet.create({
   statusAlert: {
     color: palette.bad,
   },
-  mid: {
-    flex: 1,
-    color: palette.text,
-    fontSize: 14,
-    fontWeight: "700",
-    textAlign: "center",
-  },
-  midCompact: {
-    fontSize: 12,
-  },
   right: { flexDirection: "row", alignItems: "center", gap: spacing.lg },
-  weather: {
-    color: palette.muted,
+  rain: {
+    color: palette.blue,
     fontSize: 12,
-    fontWeight: "700",
+    fontWeight: "800",
     letterSpacing: 0.6,
     ...tabularNums,
   },

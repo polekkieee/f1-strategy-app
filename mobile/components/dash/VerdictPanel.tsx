@@ -33,8 +33,10 @@ const HEADLINE_COLORS: Record<Verdict["state"], string> = {
 };
 
 /**
- * Centre zone — the hero. One verdict ("what do I do now"), the reason in
- * at most two lines, pace underneath, and one huge generate/refresh zone.
+ * Centre zone — the hero, radicaal rustig: headline + one reason +
+ * generate/refresh. No header, no confidence/meta row, no game-ideal
+ * line; an empty state is one honest sentence, not three. Pace only
+ * appears when there is real pace data.
  */
 export function VerdictPanelView({
   verdict,
@@ -43,19 +45,12 @@ export function VerdictPanelView({
   onGenerate,
 }: VerdictPanelViewProps) {
   const headlineColor = HEADLINE_COLORS[verdict.state];
+  const reason = verdict.error ?? verdict.explanation;
 
   return (
     <PanelView
-      title="PITAI · NEXT ACTION"
       compact={compact}
       style={verdict.urgent ? s.panelUrgent : undefined}
-      right={
-        verdict.outdated ? (
-          <Text style={s.outdatedTag}>OUTDATED</Text>
-        ) : verdict.urgent ? (
-          <Text style={s.urgentTag}>BOX WINDOW OPEN</Text>
-        ) : null
-      }
     >
       <View style={[s.headlineRow, compact && s.headlineRowCompact]}>
         <Text
@@ -84,27 +79,18 @@ export function VerdictPanelView({
         ) : null}
       </View>
 
-      <Text
-        style={[s.why, compact && s.whyCompact]}
-        numberOfLines={2}
-      >
-        {verdict.explanation ?? "Ask PitAI for the next call."}
-      </Text>
-
-      {verdict.error ? (
-        <Text style={s.error} numberOfLines={1}>
-          {verdict.error}
+      {reason ? (
+        <Text
+          style={[
+            s.why,
+            compact && s.whyCompact,
+            verdict.error ? s.error : null,
+          ]}
+          numberOfLines={2}
+        >
+          {reason}
         </Text>
-      ) : (
-        <View style={s.metaRow}>
-          <Text style={s.meta} numberOfLines={1}>
-            {verdict.metaText}
-          </Text>
-          {verdict.gameIdealText ? (
-            <Text style={s.meta}>{verdict.gameIdealText}</Text>
-          ) : null}
-        </View>
-      )}
+      ) : null}
 
       <View style={s.spacer} />
       <PaceBar pace={pace} compact={compact} />
@@ -157,6 +143,7 @@ const s = StyleSheet.create({
   },
   headline: {
     flex: 1,
+    minWidth: 0,
     ...typeScale.verdict,
     letterSpacing: 0.4,
     ...tabularNums,
@@ -180,40 +167,15 @@ const s = StyleSheet.create({
     fontSize: 15,
     fontWeight: "600",
     lineHeight: 20,
-    minHeight: 40,
     marginTop: spacing.xs,
   },
   whyCompact: {
     fontSize: 13,
     lineHeight: 15,
-    minHeight: 30,
-  },
-  metaRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    gap: spacing.md,
-    marginTop: spacing.xs,
-  },
-  meta: {
-    color: palette.muted,
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.4,
-    ...tabularNums,
   },
   error: {
     color: palette.bad,
-    fontSize: 12,
     fontWeight: "800",
-    marginTop: spacing.xs,
-  },
-  outdatedTag: {
-    ...typeScale.labelCompact,
-    color: palette.warn,
-  },
-  urgentTag: {
-    ...typeScale.labelCompact,
-    color: palette.warn,
   },
   spacer: {
     flex: 1,

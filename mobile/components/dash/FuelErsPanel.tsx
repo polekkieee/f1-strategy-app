@@ -16,9 +16,14 @@ export interface FuelErsPanelViewProps {
   compact?: boolean;
 }
 
+/** ERS percentage only earns text when it is low enough to act on. */
+const ERS_LOW_PERCENT = 25;
+
 /**
- * Right zone (bottom): fuel margin in laps on a −2..+2 gauge (0 and the
- * +0.5 safe threshold marked), ERS as a plain percentage bar.
+ * Right zone (bottom), radicaal rustig: fuel margin as one big number
+ * on its gauge (markers, no scale labels, no status badge — colour and
+ * sign carry it). ERS is a thin bar under fuel; its percentage only
+ * appears when low.
  */
 export function FuelErsPanelView({
   fuelErs,
@@ -27,54 +32,65 @@ export function FuelErsPanelView({
   const fuelColor = fuelErs.fuelStatus
     ? FUEL_STATUS_COLORS[fuelErs.fuelStatus]
     : palette.muted;
+  const ersLow =
+    fuelErs.ersPercent !== null && fuelErs.ersPercent < ERS_LOW_PERCENT;
 
   return (
-    <PanelView title="FUEL · ERS" compact={compact}>
-      <View style={s.fuelHead}>
-        {!compact && <Text style={s.label}>FUEL MARGIN</Text>}
+    <PanelView compact={compact}>
+      <View
+        accessibilityLabel={
+          fuelErs.fuelStatus
+            ? `Fuel margin ${fuelErs.fuelText}, ${fuelErs.fuelStatusLabel.toLowerCase()}`
+            : "Fuel margin, no data"
+        }
+      >
         <Text
-          style={[s.fuelValue, compact && s.fuelValueCompact, { color: fuelColor }]}
+          style={[
+            s.fuelValue,
+            compact && s.fuelValueCompact,
+            { color: fuelColor },
+          ]}
+          numberOfLines={1}
         >
           {fuelErs.fuelText}
         </Text>
-        <View style={[s.badge, { borderColor: fuelColor }]}>
-          <Text style={[s.badgeText, { color: fuelColor }]}>
-            {fuelErs.fuelStatusLabel}
-          </Text>
-        </View>
-      </View>
 
-      <View style={s.track}>
-        <View style={[s.marker, { left: "50%" }]} />
-        <View style={[s.marker, s.markerDim, { left: "62.5%" }]} />
-        <View
-          style={[
-            s.cursor,
-            {
-              left: `${fuelErs.fuelCursorPercent}%`,
-              backgroundColor: fuelColor,
-              opacity: fuelErs.fuelStatus ? 1 : 0.35,
-            },
-          ]}
-        />
-      </View>
-      <View style={s.scaleRow}>
-        <Text style={s.scale}>-2.0</Text>
-        <Text style={[s.scale, s.scaleZero]}>0.0</Text>
-        <Text style={[s.scale, s.scaleSafe]}>+0.5</Text>
-        <Text style={s.scale}>+2.0</Text>
-      </View>
-
-      <View style={[s.ersRow, compact && s.ersRowCompact]}>
-        <Text style={s.label}>ERS</Text>
-        <View style={[s.track, s.ersTrack]}>
+        <View style={s.track}>
+          <View style={[s.marker, { left: "50%" }]} />
+          <View style={[s.marker, s.markerDim, { left: "62.5%" }]} />
           <View
-            style={[s.ersFill, { width: `${fuelErs.ersPercent ?? 0}%` }]}
+            style={[
+              s.cursor,
+              {
+                left: `${fuelErs.fuelCursorPercent}%`,
+                backgroundColor: fuelColor,
+                opacity: fuelErs.fuelStatus ? 1 : 0.35,
+              },
+            ]}
           />
         </View>
-        <Text style={[s.ersValue, compact && s.ersValueCompact]}>
-          {fuelErs.ersText}
-        </Text>
+      </View>
+
+      <View
+        style={[s.ersRow, compact && s.ersRowCompact]}
+        accessibilityLabel={
+          fuelErs.ersPercent === null
+            ? "ERS, no data"
+            : `ERS ${fuelErs.ersText}`
+        }
+      >
+        <View style={[s.track, s.ersTrack]}>
+          <View
+            style={[
+              s.ersFill,
+              {
+                width: `${fuelErs.ersPercent ?? 0}%`,
+                backgroundColor: ersLow ? palette.warn : palette.accent,
+              },
+            ]}
+          />
+        </View>
+        {ersLow ? <Text style={s.ersLow}>{fuelErs.ersText}</Text> : null}
       </View>
     </PanelView>
   );
@@ -83,38 +99,19 @@ export function FuelErsPanelView({
 export const FuelErsPanel = memo(FuelErsPanelView);
 
 const s = StyleSheet.create({
-  fuelHead: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    marginBottom: spacing.sm,
-  },
-  label: {
-    ...typeScale.labelCompact,
-    color: palette.muted,
-  },
   fuelValue: {
-    flex: 1,
     ...typeScale.primary,
     ...tabularNums,
   },
   fuelValueCompact: {
     ...typeScale.primaryCompact,
   },
-  badge: {
-    borderWidth: 1.5,
-    borderRadius: radii.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xxs,
-  },
-  badgeText: {
-    ...typeScale.labelCompact,
-  },
   track: {
     height: 10,
     backgroundColor: palette.panelRaised,
     borderRadius: radii.sm,
     position: "relative",
+    marginTop: spacing.sm,
   },
   marker: {
     position: "absolute",
@@ -136,29 +133,6 @@ const s = StyleSheet.create({
     marginLeft: -3,
     borderRadius: radii.sm,
   },
-  scaleRow: {
-    position: "relative",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginTop: spacing.xs,
-    height: 14,
-  },
-  scale: {
-    color: palette.faint,
-    fontSize: 10,
-    fontWeight: "800",
-    ...tabularNums,
-  },
-  scaleZero: {
-    position: "absolute",
-    left: "50%",
-    marginLeft: -8,
-  },
-  scaleSafe: {
-    position: "absolute",
-    left: "62.5%",
-    marginLeft: -10,
-  },
   ersRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -170,21 +144,20 @@ const s = StyleSheet.create({
   },
   ersTrack: {
     flex: 1,
-  },
-  ersValue: {
-    color: palette.text,
-    ...typeScale.secondary,
-    ...tabularNums,
-  },
-  ersValueCompact: {
-    ...typeScale.secondaryCompact,
+    height: 6,
+    marginTop: 0,
   },
   ersFill: {
     position: "absolute",
     left: 0,
     top: 0,
     bottom: 0,
-    backgroundColor: palette.accent,
     borderRadius: radii.sm,
+  },
+  ersLow: {
+    color: palette.warn,
+    fontSize: 14,
+    fontWeight: "900",
+    ...tabularNums,
   },
 });

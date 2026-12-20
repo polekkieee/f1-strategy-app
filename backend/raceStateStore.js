@@ -3,6 +3,7 @@ export function createInitialState() {
   return {
     timestamp: 0,
     sessionStatus: "active",
+    sessionUID: "",
     trackName: "",
     sessionType: "",
     totalLaps: 0,

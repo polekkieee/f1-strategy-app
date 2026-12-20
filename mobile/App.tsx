@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { View, Text, StyleSheet } from "react-native";
+import { View, StyleSheet } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { useKeepAwake } from "expo-keep-awake";
 import * as ScreenOrientation from "expo-screen-orientation";
@@ -16,7 +16,7 @@ import {
   type TacticalPromptKey,
 } from "./utils/hudVariantData";
 import { triggerPromptHaptic } from "./services/haptics";
-import { palette, radii, spacing } from "./ui/theme";
+import { palette } from "./ui/theme";
 
 /**
  * Single landscape HUD canvas + modal sheets (ADR-0004). All root hooks
@@ -59,16 +59,10 @@ export default function App() {
 
   return (
     <View style={s.screenContainer}>
-      <Dash lastRadio={lastRadio} onPrompt={handlePrompt} />
-      {radioVisible && lastRadio && (
-        <View
-          pointerEvents="none"
-          style={s.radioBanner}
-          accessibilityLiveRegion="polite"
-        >
-          <Text style={s.radioBannerText}>{lastRadio}</Text>
-        </View>
-      )}
+      <Dash
+        radioBanner={radioVisible ? lastRadio : null}
+        onPrompt={handlePrompt}
+      />
       <SettingsSheet />
       <PostRaceSummarySheet />
       <StatusBar style="light" hidden />
@@ -80,25 +74,5 @@ const s = StyleSheet.create({
   screenContainer: {
     flex: 1,
     backgroundColor: palette.bg,
-  },
-  radioBanner: {
-    position: "absolute",
-    top: 52,
-    left: spacing.xxl,
-    right: spacing.xxl,
-    backgroundColor: palette.panelRaised,
-    borderWidth: 1.5,
-    borderColor: palette.accent,
-    borderRadius: radii.md,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.lg,
-    zIndex: 900,
-    elevation: 8,
-  },
-  radioBannerText: {
-    color: palette.text,
-    fontSize: 14,
-    fontWeight: "800",
-    textAlign: "center",
   },
 });

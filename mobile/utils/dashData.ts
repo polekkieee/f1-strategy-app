@@ -109,10 +109,7 @@ export function buildVerdict(
   now: number
 ): Verdict {
   const { plan, status, error, cooldownUntil } = strategy;
-  const cooldownSeconds = Math.max(
-    0,
-    Math.ceil((cooldownUntil - now) / 1000)
-  );
+  const cooldownSeconds = Math.max(0, Math.ceil((cooldownUntil - now) / 1000));
   const loading = status === "loading";
   const generateDisabled = loading || cooldownSeconds > 0 || !connected;
   const generateLabel = loading
@@ -249,9 +246,7 @@ export function buildPace(
     deltaText: deltaSeconds === null ? "—" : signedSeconds(deltaSeconds),
     deltaTone,
     barFraction:
-      deltaSeconds === null
-        ? 0
-        : Math.max(-1, Math.min(1, deltaSeconds / 2)),
+      deltaSeconds === null ? 0 : Math.max(-1, Math.min(1, deltaSeconds / 2)),
     trendText,
     trendTone,
   };
@@ -259,6 +254,8 @@ export function buildPace(
 
 export interface RelativeRow {
   key: "ahead" | "you" | "behind";
+  /** no car there (e.g. ahead while P1): row collapses on the calm dash */
+  empty: boolean;
   positionText: string;
   gapText: string;
   compound: string;
@@ -286,6 +283,7 @@ export function buildRelative(race: DashRaceInput, hasData: boolean): Relative {
     lastLap: number
   ): RelativeRow => ({
     key,
+    empty: hasData && pos > 0 && key === "ahead" && pos <= 1,
     positionText:
       hasData && pos > 0
         ? key === "ahead"
@@ -326,11 +324,10 @@ export function buildRelative(race: DashRaceInput, hasData: boolean): Relative {
     ),
     you: {
       key: "you",
+      empty: false,
       positionText: hasData && pos > 0 ? `P${pos}` : "P–",
       gapText: "YOU",
-      compound: hasData
-        ? race.visualTyreCompound || race.tireCompound
-        : "",
+      compound: hasData ? race.visualTyreCompound || race.tireCompound : "",
       ageText: hasData ? `${race.tireAgeLaps}L` : null,
       lastLapText: hasData ? formatLapTime(race.lastLapTime) : "--:--.---",
     },
@@ -533,11 +530,7 @@ export function buildDashData(
   showActualCompound: boolean,
   now: number
 ): DashData {
-  const connection = buildConnection(
-    race.isConnected,
-    race.lastUpdateMs,
-    now
-  );
+  const connection = buildConnection(race.isConnected, race.lastUpdateMs, now);
   const { hasData } = connection;
 
   const nextRain = (race.weatherForecast ?? []).find(
@@ -551,8 +544,7 @@ export function buildDashData(
     lapText: `LAP ${hasData ? race.currentLap : "–"}/${
       hasData && race.totalLaps > 0 ? race.totalLaps : "–"
     }`,
-    weatherText:
-      hasData && race.weather ? race.weather.toUpperCase() : "—",
+    weatherText: hasData && race.weather ? race.weather.toUpperCase() : "—",
     rainText: !hasData
       ? "—"
       : nextRain
@@ -581,7 +573,10 @@ export function buildDashData(
 }
 
 /** Layout tier from window size: portrait stack vs landscape, compact height. */
-export function dashTier(width: number, height: number): {
+export function dashTier(
+  width: number,
+  height: number
+): {
   portrait: boolean;
   compact: boolean;
 } {
