@@ -10,6 +10,7 @@ import {
   DEFAULT_BACKEND_HOST,
   DEFAULT_HUD_LAYOUT,
   useSettingsStore,
+  configureTriggerSyncFetch,
 } from "../store/useSettingsStore";
 import {
   getBackendHost,
@@ -26,6 +27,7 @@ const storage =
 
 describe("SettingsStore & Host Configuration", () => {
   beforeEach(async () => {
+    configureTriggerSyncFetch(async () => ({ ok: true }) as Response);
     configureSettingsStorage();
     await storage.removeItem(BACKEND_HOST_STORAGE_KEY);
     await storage.removeItem(SHOW_ACTUAL_TYRE_COMPOUND_STORAGE_KEY);

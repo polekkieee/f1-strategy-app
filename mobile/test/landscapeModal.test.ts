@@ -39,11 +39,13 @@ describe("LandscapeModal & Orientation Safety Guardrail (ADR-0004)", () => {
       testState: { kind: "idle" },
       showActualTyreCompound: false,
       enableHapticAlerts: true,
+      aiTriggers: {},
       onDraftHostChange: () => {},
       onTestConnection: () => {},
       onSave: () => {},
       onToggleActualTyre: () => {},
       onToggleHaptics: () => {},
+      onToggleAiTrigger: () => {},
       onClose: () => {},
     }) as any;
 

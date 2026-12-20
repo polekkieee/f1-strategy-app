@@ -3,6 +3,7 @@ import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import dotenv from "dotenv";
+import { computeQualiCut } from "./sessionProfile.js";
 
 dotenv.config();
 
@@ -115,6 +116,87 @@ Rules:
 - explanation: at most 8 words (e.g. "undercut ahead", "rain in 5 min").
 - confidence: low when data is sparse (few laps completed), high when the data clearly supports the call.`;
 
+// --- Qualifying run-plan -------------------------------------------------
+export const SuggestQualiAdviceOutput = z.object({
+  action: z.enum(["OUT_NOW", "WAIT", "FINAL_RUN", "STAY_IN"]),
+  inMinutes: z.number().int().min(0).max(60), // 0 = now / not applicable
+  compound: z.enum(["Soft", "Medium", "Hard", "Inter", "Wet", "Current"]),
+  explanation: z.string(),
+  confidence: z.enum(["low", "medium", "high"]),
+});
+
+const QUALI_SYSTEM_PROMPT = `You are a world-class Formula 1 race engineer calling qualifying run timing for a driver in a racing game.
+Rules:
+- action OUT_NOW = leave the garage now; WAIT = stay in and go in inMinutes; FINAL_RUN = this is the last run that fits, go now or in inMinutes; STAY_IN = no more runs needed or possible.
+- Base the call on session time left, the elimination cut margin, traffic (cars on flying laps), tyre sets left and rain timing. Never invent a cut time when it is unknown.
+- A flying lap needs an out lap plus the timed lap; if time left cannot fit that, say STAY_IN or FINAL_RUN honestly.
+- explanation: at most 8 words (e.g. "track clear, rain in 6").
+- confidence: low when data is sparse, high when the call is clear.`;
+
+const QUALI_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    action: {
+      type: "string",
+      enum: ["OUT_NOW", "WAIT", "FINAL_RUN", "STAY_IN"],
+    },
+    inMinutes: { type: "integer" },
+    compound: {
+      type: "string",
+      enum: ["Soft", "Medium", "Hard", "Inter", "Wet", "Current"],
+    },
+    explanation: { type: "string" },
+    confidence: { type: "string", enum: ["low", "medium", "high"] },
+  },
+  required: ["action", "inMinutes", "compound", "explanation", "confidence"],
+  additionalProperties: false,
+};
+
+function buildQualiPrompt(s) {
+  const cut = computeQualiCut(s);
+  const setsByCompound = {};
+  for (const t of s.availableTires ?? []) {
+    const name = t.visualCompound || t.actualCompound || "?";
+    setsByCompound[name] = (setsByCompound[name] ?? 0) + 1;
+  }
+  const setsText = Object.entries(setsByCompound)
+    .map(([name, count]) => `${count}x ${name}`)
+    .join(", ");
+  const driverStatus =
+    {
+      0: "in garage",
+      1: "flying lap",
+      2: "in lap",
+      3: "out lap",
+      4: "on track",
+    }[s.driverStatus] ?? "unknown";
+  return `
+Session: ${s.sessionType} at ${s.trackName}
+Time left: ${s.sessionTimeLeft > 0 ? `${Math.floor(s.sessionTimeLeft / 60)}m ${s.sessionTimeLeft % 60}s` : "unknown"}
+Position: P${s.playerPosition || "?"}
+Your best lap: ${s.bestLapTime > 0 ? `${fmt(s.bestLapTime, 3)}s` : "no time set yet"}
+Elimination cut: ${
+    cut
+      ? `P${cut.cutPosition} at ${fmt(cut.cutTime, 3)}s, you are ${
+          cut.marginSeconds === null
+            ? "without a time"
+            : `${fmt(Math.abs(cut.marginSeconds), 3)}s ${cut.insideCut ? "inside" : "outside"}`
+        }`
+      : "none or not enough times set yet"
+  }
+Driver status: ${driverStatus}; cars on flying laps: ${s.carsOnFlyingLap ?? 0}
+Current tyres: ${formatCompound(s.visualTyreCompound, s.actualTyreCompound)}, ${s.tireAgeLaps} laps old
+Tyre sets left: ${setsText || "unknown"}
+Weather now: ${s.weather} (forecast accuracy: ${s.forecastAccuracy || "unknown"})
+Forecast: ${formatForecast(s.weatherForecast)}
+`.trim();
+}
+
+export function parseQualiContent(content) {
+  if (!content) throw new Error("AI returned no advice");
+  return SuggestQualiAdviceOutput.parse(JSON.parse(content));
+}
+
 const fmt = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : "n/a");
 
 const formatForecast = (samples = []) =>
@@ -207,33 +289,41 @@ const STRATEGY_JSON_SCHEMA = {
   additionalProperties: false,
 };
 
-export function buildGroqRequest(state, model = DEFAULT_GROQ_MODEL) {
+export function buildGroqRequest(
+  state,
+  model = DEFAULT_GROQ_MODEL,
+  kind = "race"
+) {
   const structured = GROQ_STRUCTURED_MODELS.has(model);
+  const systemPrompt = kind === "quali" ? QUALI_SYSTEM_PROMPT : SYSTEM_PROMPT;
+  const schema = kind === "quali" ? QUALI_JSON_SCHEMA : STRATEGY_JSON_SCHEMA;
   return {
     model,
     messages: [
       {
         role: "system",
         content: structured
-          ? SYSTEM_PROMPT
-          : `${SYSTEM_PROMPT}\nRespond with a single JSON object matching this schema: ${JSON.stringify(STRATEGY_JSON_SCHEMA)}`,
+          ? systemPrompt
+          : `${systemPrompt}\nRespond with a single JSON object matching this schema: ${JSON.stringify(schema)}`,
       },
-      { role: "user", content: buildPrompt(state) },
+      {
+        role: "user",
+        content:
+          kind === "quali" ? buildQualiPrompt(state) : buildPrompt(state),
+      },
     ],
     response_format: structured
       ? {
           type: "json_schema",
           json_schema: {
-            name: "strategy",
+            name: kind === "quali" ? "quali_advice" : "strategy",
             strict: GROQ_STRICT_MODELS.has(model),
-            schema: STRATEGY_JSON_SCHEMA,
+            schema,
           },
         }
       : { type: "json_object" },
     // gpt-oss reasoning models: keep thinking short for a mid-race call.
-    ...(model.startsWith("openai/gpt-oss")
-      ? { reasoning_effort: "low" }
-      : {}),
+    ...(model.startsWith("openai/gpt-oss") ? { reasoning_effort: "low" } : {}),
     max_completion_tokens: 1024,
     temperature: 0.2,
   };
@@ -244,8 +334,9 @@ export function parseStrategyContent(content) {
   return SuggestRaceStrategyOutput.parse(JSON.parse(content));
 }
 
-async function suggestWithGroq(state, client, model) {
-  const request = buildGroqRequest(state, model);
+async function suggestWithGroq(state, client, model, kind = "race") {
+  const request = buildGroqRequest(state, model, kind);
+  const parse = kind === "quali" ? parseQualiContent : parseStrategyContent;
   let lastError;
   // One repair retry max: strict models should never need it, best-effort
   // or json_object models occasionally return schema-invalid JSON.
@@ -266,7 +357,7 @@ async function suggestWithGroq(state, client, model) {
           }
     );
     try {
-      return parseStrategyContent(response.choices?.[0]?.message?.content);
+      return parse(response.choices?.[0]?.message?.content);
     } catch (error) {
       lastError = error;
     }
@@ -307,6 +398,63 @@ export async function suggestAiRaceStrategy(state, deps = {}) {
             ).output_parsed
           );
     return sanitize(plan, state);
+  } catch (error) {
+    throw mapProviderError(error, provider);
+  }
+}
+
+/**
+ * Session-aware advice entry point. Race keeps the existing pit-plan
+ * schema; qualifying gets the run-plan schema; practice / time-trial /
+ * unknown have no AI mode (Sam's call) and fail honestly with 409.
+ */
+export async function suggestAiAdvice(state, deps = {}) {
+  const aiMode = state?.sessionProfile?.aiMode ?? "race";
+  if (aiMode === "race") {
+    return { kind: "race", plan: await suggestAiRaceStrategy(state, deps) };
+  }
+  if (aiMode !== "quali") {
+    throw new AiProviderError(
+      "AI advice is not available in this session type.",
+      { status: 409 }
+    );
+  }
+  const env = deps.env ?? process.env;
+  const provider = deps.provider ?? resolveAiProvider(env);
+  if (!provider) {
+    throw new AiProviderError(
+      "Strategy AI is not configured (set GROQ_API_KEY or OPENAI_API_KEY).",
+      { status: 503 }
+    );
+  }
+  const client = deps.client ?? getClient(provider, env);
+  try {
+    const advice =
+      provider === "groq"
+        ? await suggestWithGroq(
+            state,
+            client,
+            deps.model ?? env.GROQ_MODEL ?? DEFAULT_GROQ_MODEL,
+            "quali"
+          )
+        : SuggestQualiAdviceOutput.parse(
+            (
+              await client.responses.parse({
+                model: deps.model ?? env.OPENAI_MODEL ?? "gpt-4o-mini",
+                input: [
+                  { role: "system", content: QUALI_SYSTEM_PROMPT },
+                  { role: "user", content: buildQualiPrompt(state) },
+                ],
+                text: {
+                  format: zodTextFormat(
+                    SuggestQualiAdviceOutput,
+                    "quali_advice"
+                  ),
+                },
+              })
+            ).output_parsed
+          );
+    return { kind: "quali", advice };
   } catch (error) {
     throw mapProviderError(error, provider);
   }

@@ -12,7 +12,11 @@ import {
 import { LandscapeModal, LANDSCAPE_MODAL_ORIENTATIONS } from "./LandscapeModal";
 import { useShallow } from "zustand/react/shallow";
 import { testBackendConnection } from "../config";
-import { useSettingsStore } from "../store/useSettingsStore";
+import {
+  AI_TRIGGER_OPTIONS,
+  useSettingsStore,
+  type AiTriggerSettings,
+} from "../store/useSettingsStore";
 import { palette, radii, spacing, type as typeScale } from "../ui/theme";
 
 export type TestStatus =
@@ -28,11 +32,13 @@ export interface SettingsSheetViewProps {
   testState: TestStatus;
   showActualTyreCompound: boolean;
   enableHapticAlerts: boolean;
+  aiTriggers: AiTriggerSettings;
   onDraftHostChange: (text: string) => void;
   onTestConnection: () => void;
   onSave: () => void;
   onToggleActualTyre: (val: boolean) => void;
   onToggleHaptics: (val: boolean) => void;
+  onToggleAiTrigger: (key: string, val: boolean) => void;
   onClose: () => void;
 }
 
@@ -43,11 +49,13 @@ export function SettingsSheetView({
   testState,
   showActualTyreCompound,
   enableHapticAlerts,
+  aiTriggers,
   onDraftHostChange,
   onTestConnection,
   onSave,
   onToggleActualTyre,
   onToggleHaptics,
+  onToggleAiTrigger,
   onClose,
 }: SettingsSheetViewProps) {
   return (
@@ -135,6 +143,28 @@ export function SettingsSheetView({
               />
             </View>
 
+            <View style={s.divider} />
+            <Text style={s.label}>AI TRIGGERS</Text>
+            <Text style={s.hint}>
+              PitAI advises on its own at these moments (race & qualifying
+              only). Manual GENERATE always wins.
+            </Text>
+            {AI_TRIGGER_OPTIONS.map((option) => (
+              <View key={option.key} style={s.toggleRow}>
+                <View style={s.toggleInfo}>
+                  <Text style={s.toggleLabel}>{option.title}</Text>
+                  <Text style={s.toggleHint}>{option.hint}</Text>
+                </View>
+                <Switch
+                  value={aiTriggers[option.key] !== false}
+                  onValueChange={(val) => onToggleAiTrigger(option.key, val)}
+                  trackColor={{ false: palette.border, true: palette.accent }}
+                  thumbColor={palette.text}
+                  accessibilityLabel={`AI trigger: ${option.title}`}
+                />
+              </View>
+            ))}
+
             <View style={s.actions}>
               <Pressable
                 onPress={onTestConnection}
@@ -167,20 +197,24 @@ export function SettingsSheet() {
     backendHost,
     showActualTyreCompound,
     enableHapticAlerts,
+    aiTriggers,
     isSettingsOpen,
     setBackendHost,
     setShowActualTyreCompound,
     setEnableHapticAlerts,
+    setAiTrigger,
     closeSettings,
   } = useSettingsStore(
     useShallow((s) => ({
       backendHost: s.backendHost,
       showActualTyreCompound: s.showActualTyreCompound,
       enableHapticAlerts: s.enableHapticAlerts,
+      aiTriggers: s.aiTriggers,
       isSettingsOpen: s.isSettingsOpen,
       setBackendHost: s.setBackendHost,
       setShowActualTyreCompound: s.setShowActualTyreCompound,
       setEnableHapticAlerts: s.setEnableHapticAlerts,
+      setAiTrigger: s.setAiTrigger,
       closeSettings: s.closeSettings,
     }))
   );
@@ -220,6 +254,7 @@ export function SettingsSheet() {
       testState={testState}
       showActualTyreCompound={showActualTyreCompound}
       enableHapticAlerts={enableHapticAlerts}
+      aiTriggers={aiTriggers}
       onDraftHostChange={(text) => {
         setDraftHost(text);
         if (testState.kind !== "idle") setTestState({ kind: "idle" });
@@ -231,6 +266,9 @@ export function SettingsSheet() {
       }}
       onToggleHaptics={(val) => {
         void setEnableHapticAlerts(val);
+      }}
+      onToggleAiTrigger={(key, val) => {
+        void setAiTrigger(key, val);
       }}
       onClose={closeSettings}
     />

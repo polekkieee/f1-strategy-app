@@ -2,6 +2,8 @@ import { useEffect, useRef } from "react";
 import { getWsUrl } from "../config";
 import { useRaceStore } from "../store/useRaceStore";
 import { useSettingsStore } from "../store/useSettingsStore";
+import { useStrategyStore } from "../store/useStrategyStore";
+import { AiAdviceSchema } from "../models/strategy";
 
 export function useTelemetry() {
   const updateTelemetry = useRaceStore((state) => state.updateTelemetry);
@@ -55,6 +57,18 @@ export function useTelemetry() {
             updateTelemetry(
               (message as { payload: Record<string, unknown> }).payload
             );
+          } else if (
+            typeof message === "object" &&
+            message !== null &&
+            (message as { type?: unknown }).type === "aiAdvice"
+          ) {
+            // Backend AI trigger advice: validate, never trust the wire.
+            const parsed = AiAdviceSchema.safeParse(
+              (message as { payload?: unknown }).payload
+            );
+            if (parsed.success) {
+              useStrategyStore.getState().applyAdvice(parsed.data, "trigger");
+            }
           }
         } catch (error) {
           console.error("Failed to parse telemetry", error);

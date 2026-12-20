@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { palette } from "../ui/theme";
 import { buildAlerts, type DashRaceInput } from "../utils/dashData";
 import { collectNodes, findTexts, hasStyleProperty } from "./jsxHelpers";
+import { profileForFamily } from "../utils/sessionProfile";
 
 function race(overrides: Partial<DashRaceInput>): DashRaceInput {
   return {
+    sessionProfile: profileForFamily("race"),
     playerPenalties: [],
     safetyCarStatus: "",
     pitStatus: "",
@@ -14,9 +16,7 @@ function race(overrides: Partial<DashRaceInput>): DashRaceInput {
 }
 
 async function overlay(overrides: Partial<DashRaceInput>) {
-  const { AlertOverlayView } = await import(
-    "../components/dash/AlertOverlay"
-  );
+  const { AlertOverlayView } = await import("../components/dash/AlertOverlay");
   return AlertOverlayView({ alerts: buildAlerts(race(overrides)) });
 }
 
@@ -27,10 +27,7 @@ describe("Dash alert overlay (penalties / safety car / pitting)", () => {
       await overlay({ playerPenalties: ["5 sec time penalty", "3 seconds"] }),
       null
     );
-    assert.equal(
-      await overlay({ safetyCarStatus: "No Safety Car" }),
-      null
-    );
+    assert.equal(await overlay({ safetyCarStatus: "No Safety Car" }), null);
     assert.equal(
       await overlay({ safetyCarStatus: "Formation Lap Safety Car" }),
       null

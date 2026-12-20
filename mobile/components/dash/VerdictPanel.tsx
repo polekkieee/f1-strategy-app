@@ -79,6 +79,11 @@ export function VerdictPanelView({
         ) : null}
       </View>
 
+      {verdict.reason ? (
+        <Text style={s.reason} numberOfLines={1}>
+          {verdict.reason.toUpperCase()}
+        </Text>
+      ) : null}
       {reason ? (
         <Text
           style={[
@@ -95,31 +100,33 @@ export function VerdictPanelView({
       <View style={s.spacer} />
       <PaceBar pace={pace} compact={compact} />
 
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={
-          verdict.loading
-            ? "Generating strategy"
-            : verdict.cooldownSeconds > 0
-              ? `Strategy on cooldown, wait ${verdict.cooldownSeconds} seconds`
-              : verdict.generateLabel
-        }
-        accessibilityState={{ disabled: verdict.generateDisabled }}
-        onPress={onGenerate}
-        disabled={verdict.generateDisabled}
-        style={({ pressed }) => [
-          s.generateBtn,
-          compact && s.generateBtnCompact,
-          verdict.generateDisabled && s.generateDisabled,
-          pressed && !verdict.generateDisabled && s.pressed,
-        ]}
-      >
-        {verdict.loading ? (
-          <ActivityIndicator color={palette.onAccent} />
-        ) : (
-          <Text style={s.generateText}>{verdict.generateLabel}</Text>
-        )}
-      </Pressable>
+      {verdict.showGenerate ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            verdict.loading
+              ? "Generating strategy"
+              : verdict.cooldownSeconds > 0
+                ? `Strategy on cooldown, wait ${verdict.cooldownSeconds} seconds`
+                : verdict.generateLabel
+          }
+          accessibilityState={{ disabled: verdict.generateDisabled }}
+          onPress={onGenerate}
+          disabled={verdict.generateDisabled}
+          style={({ pressed }) => [
+            s.generateBtn,
+            compact && s.generateBtnCompact,
+            verdict.generateDisabled && s.generateDisabled,
+            pressed && !verdict.generateDisabled && s.pressed,
+          ]}
+        >
+          {verdict.loading ? (
+            <ActivityIndicator color={palette.onAccent} />
+          ) : (
+            <Text style={s.generateText}>{verdict.generateLabel}</Text>
+          )}
+        </Pressable>
+      ) : null}
     </PanelView>
   );
 }
@@ -161,6 +168,13 @@ const s = StyleSheet.create({
     fontWeight: "900",
     letterSpacing: 0.8,
     ...tabularNums,
+  },
+  reason: {
+    color: palette.accent,
+    fontSize: 11,
+    fontWeight: "900",
+    letterSpacing: 1,
+    marginTop: spacing.xs,
   },
   why: {
     color: palette.text,

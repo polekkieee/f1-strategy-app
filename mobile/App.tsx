@@ -35,9 +35,15 @@ export default function App() {
   const handlePrompt = (promptKey: TacticalPromptKey) => {
     void triggerPromptHaptic();
     const race = useRaceStore.getState();
-    const plan = useStrategyStore.getState().plan;
+    const strategy = useStrategyStore.getState();
     setLastRadio(
-      buildPromptMessage(promptKey, race, plan, race.lastUpdateMs > 0)
+      buildPromptMessage(
+        promptKey,
+        race,
+        strategy.plan,
+        race.lastUpdateMs > 0,
+        strategy.qualiAdvice
+      )
     );
     setRadioVisible(true);
     if (bannerTimer.current) clearTimeout(bannerTimer.current);

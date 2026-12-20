@@ -1,4 +1,5 @@
 // raceStateStore.js
+import { UNKNOWN_SESSION_PROFILE } from "./sessionProfile.js";
 export function createInitialState() {
   return {
     timestamp: 0,
@@ -6,8 +7,12 @@ export function createInitialState() {
     sessionUID: "",
     trackName: "",
     sessionType: "",
+    sessionProfile: { ...UNKNOWN_SESSION_PROFILE },
+    sessionTimeLeft: 0,
+    sessionDuration: 0,
     totalLaps: 0,
     pitStopWindowIdealLap: 0,
+    pitStopWindowLatestLap: 0,
     pitStatus: "",
     numPitStopsTaken: 0,
     weather: "",
@@ -25,6 +30,11 @@ export function createInitialState() {
     lastLapTime: 0,
     lapTimeHistory: [],
     bestLapTime: 0,
+    bestSectorTimes: [0, 0, 0],
+    lastSectorTimes: [0, 0, 0],
+    gridBestLapTimes: [],
+    driverStatus: -1,
+    carsOnFlyingLap: 0,
     carAheadActualTyreCompound: "",
     carAheadVisualTyreCompound: "",
     carAheadTireAgeLaps: 0,

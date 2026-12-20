@@ -22,3 +22,20 @@ OpenAI still works as a fallback: set `OPENAI_API_KEY` instead (paid). If both
 keys are set, Groq wins unless `AI_PROVIDER=openai` forces OpenAI. With no key
 at all, telemetry and the HUD keep working and only the AI endpoint returns
 503.
+
+## Session types & AI triggers
+
+The backend translates the game's session type into a session profile
+(practice / qualifying / race / time-trial / unknown) and the dash renders
+only what that session can answer: race blocks (relative, fuel, BOX?) only
+in races, qualifying gets a session clock, the elimination cut and a run
+plan, time trial shows sector deltas, practice stays calm. AI advice exists
+for race (pit plan) and qualifying (run plan) only.
+
+PitAI also advises on its own at deterministic trigger moments (session
+start, safety car, pit window opens, tyre cliff, undercut gap, penalty,
+damage, final 5 laps, rain forecast flip, qualifying clock 5/3/1 min, cut
+moves past your time). Triggers are edge-detected in the backend with
+per-trigger cooldowns, a 45s global minimum interval and a budget of max 10
+AI calls per session; manual GENERATE always wins. Every trigger can be
+switched off in the app settings (AI TRIGGERS).

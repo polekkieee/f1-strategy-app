@@ -13,7 +13,7 @@ import { useStrategyStore } from "../../store/useStrategyStore";
 import { usePostRaceStore } from "../../store/usePostRaceStore";
 import { useNow } from "../../hooks/useNow";
 import { buildDashData, dashTier, type DashData } from "../../utils/dashData";
-import type { TacticalPromptKey } from "../../utils/hudVariantData";
+import type { PromptKey } from "../../utils/dashData";
 import { palette, radii, spacing } from "../../ui/theme";
 import { StatusStrip } from "./StatusStrip";
 import { RelativePanel } from "./RelativePanel";
@@ -22,6 +22,7 @@ import { TyrePanel } from "./TyrePanel";
 import { FuelErsPanel } from "./FuelErsPanel";
 import { PromptStrip } from "./PromptStrip";
 import { AlertOverlay } from "./AlertOverlay";
+import { QualiPanel, SectorPanel } from "./SessionPanels";
 
 export interface DashViewProps {
   data: DashData;
@@ -29,7 +30,7 @@ export interface DashViewProps {
   portrait: boolean;
   /** transient radio answer banner (null = hidden) */
   radioBanner?: string | null;
-  onPrompt: (key: TacticalPromptKey) => void;
+  onPrompt: (key: PromptKey) => void;
   onGenerate: () => void;
   onOpenSettings: () => void;
   onOpenSummary: () => void;
@@ -66,8 +67,27 @@ export function DashView({
   );
 
   const promptStrip = (
-    <PromptStrip compact={compact} portrait={portrait} onPrompt={onPrompt} />
+    <PromptStrip
+      prompts={data.prompts}
+      compact={compact}
+      portrait={portrait}
+      onPrompt={onPrompt}
+    />
   );
+
+  // Family blocks: race keeps relative/fuel; qualifying swaps in clock+cut
+  // and drops fuel; TT/practice swap in sectors; unknown stays honest-empty.
+  const leftPanel =
+    data.family === "qualifying" ? (
+      <QualiPanel quali={data.quali} compact={compact} />
+    ) : data.family === "time-trial" || data.family === "practice" ? (
+      <SectorPanel sectors={data.sectors} compact={compact} />
+    ) : data.family === "race" ? (
+      <RelativePanel relative={data.relative} compact={compact} />
+    ) : (
+      <SectorPanel sectors={data.sectors} compact={compact} />
+    );
+  const showFuel = data.family === "race" || data.family === "practice";
 
   if (portrait) {
     return (
@@ -89,15 +109,15 @@ export function DashView({
               onGenerate={onGenerate}
             />
           </View>
-          <View style={s.portraitBlock}>
-            <RelativePanel relative={data.relative} />
-          </View>
+          <View style={s.portraitBlock}>{leftPanel}</View>
           <View style={s.portraitBlock}>
             <TyrePanel tyres={data.tyres} />
           </View>
-          <View style={s.portraitBlock}>
-            <FuelErsPanel fuelErs={data.fuelErs} />
-          </View>
+          {showFuel ? (
+            <View style={s.portraitBlock}>
+              <FuelErsPanel fuelErs={data.fuelErs} />
+            </View>
+          ) : null}
         </ScrollView>
         {promptStrip}
         <View
@@ -126,9 +146,7 @@ export function DashView({
           data.safetyCarActive && s.safetyCarFrame,
         ]}
       >
-        <View style={s.colRelative}>
-          <RelativePanel relative={data.relative} compact={compact} />
-        </View>
+        <View style={s.colRelative}>{leftPanel}</View>
         <View style={s.colVerdict}>
           <VerdictPanel
             verdict={data.verdict}
@@ -141,7 +159,9 @@ export function DashView({
           <View style={s.carTyres}>
             <TyrePanel tyres={data.tyres} compact={compact} />
           </View>
-          <FuelErsPanel fuelErs={data.fuelErs} compact={compact} />
+          {showFuel ? (
+            <FuelErsPanel fuelErs={data.fuelErs} compact={compact} />
+          ) : null}
         </View>
       </View>
       {promptStrip}
@@ -165,7 +185,7 @@ export function DashView({
 
 export interface DashProps {
   radioBanner?: string | null;
-  onPrompt: (key: TacticalPromptKey) => void;
+  onPrompt: (key: PromptKey) => void;
 }
 
 /** Thin store-connected container (CODING_STANDARDS §6). */
@@ -181,8 +201,12 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
       sessionUID: s.sessionUID,
       trackName: s.trackName,
       sessionType: s.sessionType,
+      sessionProfile: s.sessionProfile,
+      sessionTimeLeft: s.sessionTimeLeft,
+      sessionDuration: s.sessionDuration,
       totalLaps: s.totalLaps,
       pitStopWindowIdealLap: s.pitStopWindowIdealLap,
+      pitStopWindowLatestLap: s.pitStopWindowLatestLap,
       pitStatus: s.pitStatus,
       numPitStopsTaken: s.numPitStopsTaken,
       weather: s.weather,
@@ -198,6 +222,11 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
       lastLapTime: s.lastLapTime,
       lapTimeHistory: s.lapTimeHistory,
       bestLapTime: s.bestLapTime,
+      bestSectorTimes: s.bestSectorTimes,
+      lastSectorTimes: s.lastSectorTimes,
+      gridBestLapTimes: s.gridBestLapTimes,
+      driverStatus: s.driverStatus,
+      carsOnFlyingLap: s.carsOnFlyingLap,
       carAheadActualTyreCompound: s.carAheadActualTyreCompound,
       carAheadVisualTyreCompound: s.carAheadVisualTyreCompound,
       carAheadTireCompound: s.carAheadTireCompound,
@@ -235,6 +264,8 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
   const strategy = useStrategyStore(
     useShallow((s) => ({
       plan: s.plan,
+      qualiAdvice: s.qualiAdvice,
+      adviceReason: s.adviceReason,
       status: s.status,
       error: s.error,
       cooldownUntil: s.cooldownUntil,

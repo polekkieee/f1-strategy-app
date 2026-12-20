@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { palette } from "../ui/theme";
 import { buildDashData, type DashRaceInput } from "../utils/dashData";
+import { profileForFamily } from "../utils/sessionProfile";
 import {
   collectNodes,
   countTabularNums,
@@ -20,8 +21,12 @@ function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
     sessionUID: "",
     trackName: "Spa",
     sessionType: "Race",
+    sessionProfile: profileForFamily("race"),
+    sessionTimeLeft: 0,
+    sessionDuration: 0,
     totalLaps: 44,
     pitStopWindowIdealLap: 24,
+    pitStopWindowLatestLap: 28,
     pitStatus: "",
     numPitStopsTaken: 1,
     weather: "Clear",
@@ -37,6 +42,11 @@ function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
     lastLapTime: 107.423,
     lapTimeHistory: [108, 108.1, 107.9, 107.5, 107.4, 107.423],
     bestLapTime: 107,
+    bestSectorTimes: [0, 0, 0],
+    lastSectorTimes: [0, 0, 0],
+    gridBestLapTimes: [],
+    driverStatus: 4,
+    carsOnFlyingLap: 0,
     carAheadActualTyreCompound: "C3",
     carAheadVisualTyreCompound: "Hard",
     carAheadTireCompound: "Hard",
