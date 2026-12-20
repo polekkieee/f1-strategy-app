@@ -31,6 +31,7 @@ function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
     pitStopWindowIdealLap: 14,
     pitStopWindowLatestLap: 18,
     pitStatus: "",
+    pitStatusCode: 0,
     numPitStopsTaken: 0,
     weather: "Clear",
     weatherForecast: [],
@@ -49,6 +50,8 @@ function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
     lastSectorTimes: [29.8, 31.4, 30.3],
     gridBestLapTimes: [],
     driverStatus: 4,
+    currentLapInvalid: false,
+    sector: 0,
     carsOnFlyingLap: 0,
     carAheadActualTyreCompound: "C3",
     carAheadVisualTyreCompound: "Hard",
@@ -196,6 +199,7 @@ describe("dash per session family", () => {
     const input = race({
       sessionProfile: profileForFamily("qualifying"),
       sessionTimeLeft: 420,
+      driverStatus: 0, // in garage: OUT NOW? is the right question
       carsOnFlyingLap: 1,
       availableTires: [
         { visualCompound: "Soft", wear: 0, lapsLeft: 5, usableLife: 5 },
@@ -213,6 +217,61 @@ describe("dash per session family", () => {
       buildPromptMessage("OUT_NOW", input, null, true),
       /No run plan yet/
     );
+  });
+
+  it("qualifying on track: PUSH verdict, OUT NOW? answers about the run", () => {
+    const onTrack = race({
+      sessionType: "Qualifying 2",
+      sessionProfile: profileForFamily("qualifying"),
+      sessionTimeLeft: 360,
+      driverStatus: 1, // flying lap
+      carsOnFlyingLap: 2,
+    });
+    const data = buildDashData(
+      onTrack,
+      {
+        ...strategy,
+        qualiAdvice: {
+          action: "PUSH",
+          inMinutes: 0,
+          compound: "Current",
+          explanation: "flying lap, push now",
+          confidence: "high",
+        },
+      },
+      false,
+      NOW
+    );
+    assert.equal(data.verdict.headline, "PUSH");
+    assert.equal(data.verdict.urgent, true);
+    assert.equal(data.verdict.targetCompound, null);
+
+    // Stale garage advice must not be repeated while already out.
+    const stale = buildPromptMessage("OUT_NOW", onTrack, null, true, {
+      action: "STAY_IN",
+      inMinutes: 0,
+      compound: "Current",
+      explanation: "cut is safe",
+      confidence: "high",
+    });
+    assert.match(stale, /already out — flying lap/);
+    assert.ok(!/STAY IN/.test(stale));
+
+    const invalid = buildPromptMessage(
+      "OUT_NOW",
+      race({ ...onTrack, currentLapInvalid: true }),
+      null,
+      true,
+      {
+        action: "ABORT_RUN",
+        inMinutes: 0,
+        compound: "Current",
+        explanation: "lap invalid, abort run",
+        confidence: "medium",
+      }
+    );
+    assert.match(invalid, /lap invalid/);
+    assert.match(invalid, /ABORT RUN/);
   });
 });
 

@@ -14,6 +14,8 @@
 // one place; the scenario tests in test/strategyGuardrails.test.js are the
 // safety net when turning those knobs.
 
+import { computeQualiCut } from "./sessionProfile.js";
+
 export const STRATEGY_GUARDRAIL_CONFIG = {
   // UDP has no sprint-race session id (a sprint arrives as a normal Race
   // session), so "sprint / short race" is a heuristic on total laps:
@@ -283,30 +285,187 @@ export function validateRacePlan(
   };
 }
 
+// --- Qualifying driver state ---------------------------------------------
+// Second real failure (Sam, Q2, 2026-12-20): already on track starting a
+// lap, the AI advised STAY IN. The prompt mentioned driverStatus, but the
+// schema only knew garage actions (OUT_NOW/WAIT/FINAL_RUN/STAY_IN), so the
+// model had no truthful answer available, and the validator only checked
+// the compound. Fix: derive the driver state deterministically, give the
+// model actions that fit that state, and reject advice that does not.
+
+export const QUALI_GARAGE_ACTIONS = ["OUT_NOW", "WAIT", "FINAL_RUN", "STAY_IN"];
+export const QUALI_TRACK_ACTIONS = [
+  "PUSH",
+  "PREP",
+  "COOL_TYRES",
+  "ABORT_RUN",
+  "BOX_THIS_LAP",
+];
+
+// m_driverStatus (LapData): 0 garage, 1 flying, 2 in, 3 out, 4 on track.
+const LAP_TYPE_BY_DRIVER_STATUS = {
+  0: "garage",
+  1: "flying",
+  2: "in",
+  3: "out",
+  4: "on-track",
+};
+
 /**
- * Qualifying shares one failure class with race: advising a compound that
- * is not in the available sets. Everything else about run timing stays
- * the model's judgement.
+ * Where the driver physically is and what lap they are on, from real
+ * telemetry only. Unknown stays unknown (null / "unknown") instead of
+ * being guessed: without LapData we cannot claim garage or track.
  */
-export function validateQualiAdvice(advice, state) {
-  if (!advice || advice.compound === "Current") {
-    return { advice, violations: [] };
+export function deriveQualiContext(state) {
+  const s = state ?? {};
+  const driverStatus = Number.isInteger(s.driverStatus) ? s.driverStatus : -1;
+  const lapType = LAP_TYPE_BY_DRIVER_STATUS[driverStatus] ?? "unknown";
+  const inPitLane =
+    (Number.isInteger(s.pitStatusCode) && s.pitStatusCode > 0) ||
+    s.pitStatus === "pitting";
+  const location =
+    driverStatus === 0
+      ? "garage"
+      : driverStatus >= 1 && driverStatus <= 4
+        ? "track"
+        : inPitLane
+          ? "pit-lane"
+          : "unknown";
+  const currentLapValid =
+    s.currentLapInvalid === true || s.currentLapInvalid === 1
+      ? false
+      : s.currentLapInvalid === false || s.currentLapInvalid === 0
+        ? true
+        : null;
+  const sector =
+    Number.isInteger(s.sector) && s.sector >= 0 && s.sector <= 2
+      ? s.sector + 1
+      : null;
+  const allowedActions =
+    location === "garage"
+      ? QUALI_GARAGE_ACTIONS
+      : location === "track" || location === "pit-lane"
+        ? QUALI_TRACK_ACTIONS
+        : [...QUALI_GARAGE_ACTIONS, ...QUALI_TRACK_ACTIONS];
+  return {
+    location,
+    lapType,
+    inPitLane,
+    currentLapValid,
+    sector,
+    timeLeftSeconds:
+      Number.isFinite(s.sessionTimeLeft) && s.sessionTimeLeft > 0
+        ? s.sessionTimeLeft
+        : null,
+    cut: computeQualiCut(s),
+    carsOnFlyingLap: Number.isFinite(s.carsOnFlyingLap)
+      ? s.carsOnFlyingLap
+      : null,
+    allowedActions,
+  };
+}
+
+/** Deterministic advice that fits the driver state, used as fallback. */
+export function qualiFallbackAdvice(context) {
+  const base = { inMinutes: 0, compound: "Current", confidence: "medium" };
+  if (context.location === "garage") {
+    return { ...base, action: "STAY_IN", explanation: "stay in for now" };
   }
-  const { availableCompounds } = deriveRaceContext(state);
-  if (
-    availableCompounds.length > 0 &&
-    !availableCompounds.includes(advice.compound)
-  ) {
+  if (context.location === "pit-lane") {
     return {
-      advice: {
-        action: "STAY_IN",
-        inMinutes: 0,
-        compound: "Current",
-        explanation: "compound not available",
-        confidence: "low",
-      },
-      violations: ["compound-not-available"],
+      ...base,
+      action: "BOX_THIS_LAP",
+      explanation: "already in pit lane",
     };
   }
-  return { advice, violations: [] };
+  if (context.location === "track") {
+    if (context.currentLapValid === false && context.lapType !== "in") {
+      return {
+        ...base,
+        action: "ABORT_RUN",
+        explanation: "lap invalid, abort run",
+      };
+    }
+    switch (context.lapType) {
+      case "flying":
+        return { ...base, action: "PUSH", explanation: "flying lap, push now" };
+      case "out":
+        return { ...base, action: "PREP", explanation: "out lap, prep tyres" };
+      case "in":
+        return {
+          ...base,
+          action: "BOX_THIS_LAP",
+          explanation: "in lap, box this lap",
+        };
+      default:
+        return {
+          ...base,
+          action: "COOL_TYRES",
+          explanation: "on track, cool tyres",
+        };
+    }
+  }
+  return {
+    ...base,
+    action: "WAIT",
+    explanation: "driver state unknown",
+    confidence: "low",
+  };
+}
+
+/**
+ * Validate quali advice against the driver state and available compounds.
+ * Advice that does not fit where the driver is (STAY_IN on track, PUSH in
+ * the garage) is replaced by a state-fitting deterministic fallback and
+ * never shown. When the state is unknown, no action is rejected on state
+ * grounds — we do not invent a location to validate against.
+ */
+export function validateQualiAdvice(advice, state) {
+  const context = deriveQualiContext(state);
+  if (!advice) return { advice, violations: [], context };
+
+  const violations = [];
+  if (!context.allowedActions.includes(advice.action)) {
+    violations.push(
+      context.location === "track" || context.location === "pit-lane"
+        ? "garage-advice-while-on-track"
+        : "track-advice-while-in-garage"
+    );
+  }
+  // Pushing a lap that is already invalidated can never set a time.
+  if (
+    advice.action === "PUSH" &&
+    context.location === "track" &&
+    context.currentLapValid === false
+  ) {
+    violations.push("push-on-invalid-lap");
+  }
+  if (advice.compound !== "Current") {
+    const { availableCompounds } = deriveRaceContext(state);
+    if (
+      availableCompounds.length > 0 &&
+      !availableCompounds.includes(advice.compound)
+    ) {
+      violations.push("compound-not-available");
+    }
+  }
+
+  if (violations.length > 0) {
+    const fallback = qualiFallbackAdvice(context);
+    if (violations.includes("compound-not-available")) {
+      fallback.explanation =
+        context.location === "garage"
+          ? "compound not available"
+          : fallback.explanation;
+      fallback.confidence = "low";
+    }
+    return { advice: fallback, violations, context };
+  }
+  // inMinutes only means something for WAIT / FINAL_RUN; clamp the rest
+  // instead of rejecting an otherwise truthful call over a stray number.
+  const corrected =
+    advice.action === "WAIT" || advice.action === "FINAL_RUN"
+      ? advice
+      : { ...advice, inMinutes: 0 };
+  return { advice: corrected, violations, context };
 }

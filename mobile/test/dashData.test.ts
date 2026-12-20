@@ -33,6 +33,7 @@ function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
     pitStopWindowIdealLap: 24,
     pitStopWindowLatestLap: 28,
     pitStatus: "",
+    pitStatusCode: 0,
     numPitStopsTaken: 1,
     weather: "Clear",
     weatherForecast: [
@@ -53,6 +54,8 @@ function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
     lastSectorTimes: [0, 0, 0],
     gridBestLapTimes: [],
     driverStatus: 4,
+    currentLapInvalid: false,
+    sector: 0,
     carsOnFlyingLap: 0,
     carAheadActualTyreCompound: "C3",
     carAheadVisualTyreCompound: "Hard",

@@ -3,8 +3,8 @@ import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import dotenv from "dotenv";
-import { computeQualiCut } from "./sessionProfile.js";
 import {
+  deriveQualiContext,
   deriveRaceContext,
   STRATEGY_GUARDRAIL_CONFIG,
   validateQualiAdvice,
@@ -131,7 +131,20 @@ Rules:
 
 // --- Qualifying run-plan -------------------------------------------------
 export const SuggestQualiAdviceOutput = z.object({
-  action: z.enum(["OUT_NOW", "WAIT", "FINAL_RUN", "STAY_IN"]),
+  // Garage actions (OUT_NOW/WAIT/FINAL_RUN/STAY_IN) only fit in the
+  // garage; on track the call is about the current run (PUSH/PREP/
+  // COOL_TYRES/ABORT_RUN/BOX_THIS_LAP). Guardrails enforce the fit.
+  action: z.enum([
+    "OUT_NOW",
+    "WAIT",
+    "FINAL_RUN",
+    "STAY_IN",
+    "PUSH",
+    "PREP",
+    "COOL_TYRES",
+    "ABORT_RUN",
+    "BOX_THIS_LAP",
+  ]),
   inMinutes: z.number().int().min(0).max(60), // 0 = now / not applicable
   compound: z.enum(["Soft", "Medium", "Hard", "Inter", "Wet", "Current"]),
   explanation: z.string(),
@@ -140,7 +153,8 @@ export const SuggestQualiAdviceOutput = z.object({
 
 const QUALI_SYSTEM_PROMPT = `You are a world-class Formula 1 race engineer calling qualifying run timing for a driver in a racing game.
 Rules:
-- action OUT_NOW = leave the garage now; WAIT = stay in and go in inMinutes; FINAL_RUN = this is the last run that fits, go now or in inMinutes; STAY_IN = no more runs needed or possible.
+- The context states where the driver is and which actions are allowed there. Choose ONLY an allowed action: garage actions (OUT_NOW = leave now; WAIT = go in inMinutes; FINAL_RUN = last run that fits; STAY_IN = no more runs) are nonsense on track, and track actions (PUSH = flying lap, go; PREP = out lap, prepare tyres/gap; COOL_TYRES = cool down between runs; ABORT_RUN = abandon this lap; BOX_THIS_LAP = come in) are nonsense in the garage.
+- Never advise PUSH on a lap that is already invalid; abort or cool instead.
 - Base the call on session time left, the elimination cut margin, traffic (cars on flying laps), tyre sets left and rain timing. Never invent a cut time when it is unknown.
 - A flying lap needs an out lap plus the timed lap; if time left cannot fit that, say STAY_IN or FINAL_RUN honestly.
 - explanation: at most 8 words (e.g. "track clear, rain in 6").
@@ -151,7 +165,17 @@ const QUALI_JSON_SCHEMA = {
   properties: {
     action: {
       type: "string",
-      enum: ["OUT_NOW", "WAIT", "FINAL_RUN", "STAY_IN"],
+      enum: [
+        "OUT_NOW",
+        "WAIT",
+        "FINAL_RUN",
+        "STAY_IN",
+        "PUSH",
+        "PREP",
+        "COOL_TYRES",
+        "ABORT_RUN",
+        "BOX_THIS_LAP",
+      ],
     },
     inMinutes: { type: "integer" },
     compound: {
@@ -166,7 +190,8 @@ const QUALI_JSON_SCHEMA = {
 };
 
 function buildQualiPrompt(s) {
-  const cut = computeQualiCut(s);
+  const context = deriveQualiContext(s);
+  const cut = context.cut;
   const setsByCompound = {};
   for (const t of s.availableTires ?? []) {
     const name = t.visualCompound || t.actualCompound || "?";
@@ -175,14 +200,6 @@ function buildQualiPrompt(s) {
   const setsText = Object.entries(setsByCompound)
     .map(([name, count]) => `${count}x ${name}`)
     .join(", ");
-  const driverStatus =
-    {
-      0: "in garage",
-      1: "flying lap",
-      2: "in lap",
-      3: "out lap",
-      4: "on track",
-    }[s.driverStatus] ?? "unknown";
   return `
 Session: ${s.sessionType} at ${s.trackName}
 Time left: ${s.sessionTimeLeft > 0 ? `${Math.floor(s.sessionTimeLeft / 60)}m ${s.sessionTimeLeft % 60}s` : "unknown"}
@@ -197,7 +214,17 @@ Elimination cut: ${
         }`
       : "none or not enough times set yet"
   }
-Driver status: ${driverStatus}; cars on flying laps: ${s.carsOnFlyingLap ?? 0}
+Driver location: ${context.location}; lap type: ${context.lapType}${
+    context.inPitLane && context.location === "track" ? " (in pit lane)" : ""
+  }; current lap: ${
+    context.currentLapValid === null
+      ? "validity unknown"
+      : context.currentLapValid
+        ? "valid"
+        : "INVALID"
+  }${context.sector ? `; sector ${context.sector}` : ""}
+Allowed actions here: ${context.allowedActions.join(", ")}
+Cars on flying laps: ${context.carsOnFlyingLap ?? "unknown"}
 Current tyres: ${formatCompound(s.visualTyreCompound, s.actualTyreCompound)}, ${s.tireAgeLaps} laps old
 Tyre sets left: ${setsText || "unknown"}
 Weather now: ${s.weather} (forecast accuracy: ${s.forecastAccuracy || "unknown"})

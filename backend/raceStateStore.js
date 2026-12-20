@@ -14,6 +14,7 @@ export function createInitialState() {
     pitStopWindowIdealLap: 0,
     pitStopWindowLatestLap: 0,
     pitStatus: "",
+    pitStatusCode: 0, // m_pitStatus: 0 none, 1 pit lane, 2 pit area
     numPitStopsTaken: 0,
     weather: "",
     weatherForecast: [],
@@ -34,6 +35,8 @@ export function createInitialState() {
     lastSectorTimes: [0, 0, 0],
     gridBestLapTimes: [],
     driverStatus: -1,
+    currentLapInvalid: false, // m_currentLapInvalid: lap already invalidated
+    sector: -1, // m_sector: 0/1/2, -1 = unknown
     carsOnFlyingLap: 0,
     carAheadActualTyreCompound: "",
     carAheadVisualTyreCompound: "",

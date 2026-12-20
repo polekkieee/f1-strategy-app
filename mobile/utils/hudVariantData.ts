@@ -39,6 +39,9 @@ export type HudVariantRaceInput = Pick<
   | "tyreInnerTempLR"
   | "tyreInnerTempRR"
   | "sessionTimeLeft"
+  | "driverStatus"
+  | "pitStatus"
+  | "currentLapInvalid"
   | "carsOnFlyingLap"
   | "availableTires"
   | "bestLapTime"
@@ -74,12 +77,31 @@ export function buildPromptMessage(
       }, gap behind ${
         race.gapBehind > 0 ? `+${race.gapBehind.toFixed(1)}s` : "none"
       }. No rejoin projection available."`;
-    case "OUT_NOW":
+    case "OUT_NOW": {
+      // Already on track: "out now?" is the wrong question, answer about
+      // the current run instead of repeating a stale garage call.
+      const lapType =
+        { 1: "flying lap", 2: "in lap", 3: "out lap", 4: "on track" }[
+          race.driverStatus
+        ] ?? null;
+      if (lapType) {
+        const trackAdvice =
+          qualiAdvice &&
+          ["PUSH", "PREP", "COOL_TYRES", "ABORT_RUN", "BOX_THIS_LAP"].includes(
+            qualiAdvice.action
+          )
+            ? ` ${qualiAdvice.action.replace(/_/g, " ")}. ${qualiAdvice.explanation}`
+            : "";
+        return `📻 "You're already out — ${lapType}${
+          race.currentLapInvalid ? ", lap invalid" : ""
+        }.${trackAdvice} ${formatClock(race.sessionTimeLeft)} left."`;
+      }
       return qualiAdvice
         ? `📻 "${qualiAdvice.action.replace(/_/g, " ")}${
             qualiAdvice.inMinutes > 0 ? ` in ${qualiAdvice.inMinutes} min` : ""
           }. ${qualiAdvice.explanation}"`
         : `📻 "No run plan yet — generate one. ${formatClock(race.sessionTimeLeft)} left, ${race.carsOnFlyingLap ?? 0} cars on flying laps."`;
+    }
     case "TRAFFIC":
       return `📻 "${race.carsOnFlyingLap ?? 0} cars on flying laps. ${
         (race.carsOnFlyingLap ?? 0) <= 2 ? "Track is clear." : "Track is busy."

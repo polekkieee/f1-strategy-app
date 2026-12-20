@@ -144,6 +144,9 @@ function handleLapData(state, lapData) {
   updateGridOrder(state, lapData, playerCarIndex);
 
   state.pitStatus = me.m_pitStatus !== 0 ? "pitting" : "none"; // 1 = pit lane, 2 = pit area
+  state.pitStatusCode = me.m_pitStatus ?? 0;
+  state.currentLapInvalid = me.m_currentLapInvalid === 1;
+  state.sector = Number.isInteger(me.m_sector) ? me.m_sector : -1;
   state.numPitStopsTaken = me.m_numPitStops;
   state.totalPenaltySeconds = me.m_penalties; // accumulated seconds
 

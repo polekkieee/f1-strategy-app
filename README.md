@@ -48,8 +48,12 @@ stop in a sprint/short race without damage or a real rain crossover, no
 slick as a rain answer, no wet tyre for rain that arrives after the
 estimated finish or below the crossover probability threshold, no immediate
 stop on fresh tyres without another reason, and the compound must be in the
-available sets. A rejected plan is replaced by a stay-out fallback and never
-shown. The prompt context carries the same facts (sprint heuristic, laps and
+available sets. Qualifying advice must also fit where the driver is:
+garage actions (OUT_NOW/WAIT/FINAL_RUN/STAY_IN) only in the garage, track
+actions (PUSH/PREP/COOL_TYRES/ABORT_RUN/BOX_THIS_LAP) on track, and never
+PUSH on an invalidated lap. A rejected plan is replaced by a deterministic
+fallback that fits the situation and never shown. The prompt context carries
+the same facts (sprint heuristic, laps and
 estimated minutes remaining, forecast aligned to the finish, assumed pit
 loss labelled as an assumption). All thresholds live in
 `STRATEGY_GUARDRAIL_CONFIG` in that file.

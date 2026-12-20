@@ -1,11 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  deriveQualiContext,
   deriveRaceContext,
   validateQualiAdvice,
   validateRacePlan,
 } from "../strategyGuardrails.js";
-import { buildGroqRequest, suggestAiRaceStrategy } from "../strategyAI.js";
+import {
+  buildGroqRequest,
+  suggestAiAdvice,
+  suggestAiRaceStrategy,
+} from "../strategyAI.js";
 import { sessionProfileForTypeId } from "../sessionProfile.js";
 
 // Base: a normal long race where a stop can be legitimate.
@@ -275,7 +280,7 @@ test("lapToBox is clamped inside the race, stay-out passes through", () => {
   assert.equal(stayOut.plan.lapToBox, 0);
 });
 
-test("quali: unavailable compound falls back to stay-in", () => {
+test("quali: unavailable compound in garage falls back to stay-in", () => {
   const { advice, violations } = validateQualiAdvice(
     {
       action: "OUT_NOW",
@@ -286,6 +291,7 @@ test("quali: unavailable compound falls back to stay-in", () => {
     },
     {
       ...baseState,
+      driverStatus: 0, // in garage: STAY_IN is a truthful fallback here
       availableTires: [
         {
           visualCompound: "Soft",
@@ -299,4 +305,190 @@ test("quali: unavailable compound falls back to stay-in", () => {
   assert.ok(violations.includes("compound-not-available"));
   assert.equal(advice.action, "STAY_IN");
   assert.equal(advice.compound, "Current");
+});
+
+// Sam's Q2 test, 2026-12-20: already on track starting a lap, AI said
+// STAY IN. The schema only knew garage actions and the validator only
+// checked the compound, so nothing stopped the nonsense.
+const q2OnTrackState = {
+  ...baseState,
+  sessionType: "Qualifying 2",
+  sessionProfile: sessionProfileForTypeId(6),
+  sessionTimeLeft: 360,
+  playerPosition: 8,
+  bestLapTime: 91.2,
+  gridBestLapTimes: Array.from({ length: 12 }, (_, i) => 90 + i * 0.2),
+  driverStatus: 3, // out lap
+  pitStatus: "none",
+  pitStatusCode: 0,
+  currentLapInvalid: false,
+  sector: 0,
+  carsOnFlyingLap: 2,
+  visualTyreCompound: "Soft",
+  actualTyreCompound: "C5",
+  tireAgeLaps: 1,
+  availableTires: [
+    { visualCompound: "Soft", actualCompound: "C5", wear: 0, usableLife: 5 },
+  ],
+};
+
+test("quali context: location, lap type, validity, allowed actions", () => {
+  const onTrack = deriveQualiContext(q2OnTrackState);
+  assert.equal(onTrack.location, "track");
+  assert.equal(onTrack.lapType, "out");
+  assert.equal(onTrack.currentLapValid, true);
+  assert.equal(onTrack.sector, 1);
+  assert.ok(!onTrack.allowedActions.includes("STAY_IN"));
+  assert.ok(onTrack.allowedActions.includes("PUSH"));
+
+  const garage = deriveQualiContext({ ...q2OnTrackState, driverStatus: 0 });
+  assert.equal(garage.location, "garage");
+  assert.ok(garage.allowedActions.includes("STAY_IN"));
+  assert.ok(!garage.allowedActions.includes("PUSH"));
+
+  const unknown = deriveQualiContext({ ...q2OnTrackState, driverStatus: -1 });
+  assert.equal(unknown.location, "unknown");
+  assert.equal(unknown.currentLapValid, true);
+});
+
+test("regression: STAY IN on track is rejected, state-fitting fallback", () => {
+  const { advice, violations } = validateQualiAdvice(
+    {
+      action: "STAY_IN",
+      inMinutes: 0,
+      compound: "Current",
+      explanation: "no more runs needed",
+      confidence: "high",
+    },
+    q2OnTrackState
+  );
+  assert.ok(violations.includes("garage-advice-while-on-track"));
+  assert.equal(advice.action, "PREP"); // out lap: prepare the run
+});
+
+test("regression end-to-end: model says STAY IN in Q2 on track, driver sees PREP", async () => {
+  let prompt = "";
+  const client = {
+    chat: {
+      completions: {
+        create: async (req) => {
+          prompt = req.messages[1].content;
+          return {
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    action: "STAY_IN",
+                    inMinutes: 0,
+                    compound: "Current",
+                    explanation: "cut is safe",
+                    confidence: "high",
+                  }),
+                },
+              },
+            ],
+          };
+        },
+      },
+    },
+  };
+  const result = await suggestAiAdvice(q2OnTrackState, {
+    provider: "groq",
+    client,
+    env: {},
+  });
+  assert.equal(result.kind, "quali");
+  assert.notEqual(result.advice.action, "STAY_IN");
+  assert.equal(result.advice.action, "PREP");
+  // The prompt itself now carries the state and the allowed actions.
+  assert.match(prompt, /Driver location: track; lap type: out/);
+  assert.match(prompt, /current lap: valid; sector 1/);
+  assert.match(prompt, /Allowed actions here: PUSH, PREP, COOL_TYRES/);
+  assert.doesNotMatch(prompt, /Allowed actions here:.*STAY_IN/);
+});
+
+test("quali: STAY IN in the garage stays allowed", () => {
+  const { advice, violations } = validateQualiAdvice(
+    {
+      action: "STAY_IN",
+      inMinutes: 0,
+      compound: "Current",
+      explanation: "cut is safe",
+      confidence: "high",
+    },
+    { ...q2OnTrackState, driverStatus: 0 }
+  );
+  assert.deepEqual(violations, []);
+  assert.equal(advice.action, "STAY_IN");
+});
+
+test("quali: PUSH in the garage is rejected", () => {
+  const { advice, violations } = validateQualiAdvice(
+    {
+      action: "PUSH",
+      inMinutes: 0,
+      compound: "Current",
+      explanation: "go now",
+      confidence: "high",
+    },
+    { ...q2OnTrackState, driverStatus: 0 }
+  );
+  assert.ok(violations.includes("track-advice-while-in-garage"));
+  assert.equal(advice.action, "STAY_IN");
+});
+
+test("quali: flying lap with traffic, ABORT_RUN allowed, PUSH allowed", () => {
+  const flying = {
+    ...q2OnTrackState,
+    driverStatus: 1,
+    sector: 1,
+    carsOnFlyingLap: 6,
+  };
+  for (const action of ["ABORT_RUN", "PUSH", "COOL_TYRES"]) {
+    const { advice, violations } = validateQualiAdvice(
+      {
+        action,
+        inMinutes: 3, // stray number: clamped, not rejected
+        compound: "Current",
+        explanation: "traffic ahead",
+        confidence: "medium",
+      },
+      flying
+    );
+    assert.deepEqual(violations, []);
+    assert.equal(advice.action, action);
+    assert.equal(advice.inMinutes, 0);
+  }
+});
+
+test("quali: invalid lap -> PUSH rejected, ABORT_RUN fallback", () => {
+  const invalid = {
+    ...q2OnTrackState,
+    driverStatus: 1,
+    currentLapInvalid: true,
+  };
+  const pushed = validateQualiAdvice(
+    {
+      action: "PUSH",
+      inMinutes: 0,
+      compound: "Current",
+      explanation: "push now",
+      confidence: "high",
+    },
+    invalid
+  );
+  assert.ok(pushed.violations.includes("push-on-invalid-lap"));
+  assert.equal(pushed.advice.action, "ABORT_RUN");
+
+  const stayed = validateQualiAdvice(
+    {
+      action: "WAIT",
+      inMinutes: 2,
+      compound: "Current",
+      explanation: "wait for gap",
+      confidence: "medium",
+    },
+    invalid
+  );
+  assert.equal(stayed.advice.action, "ABORT_RUN");
 });

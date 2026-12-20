@@ -11,7 +11,17 @@ export const StrategyPlanSchema = z.object({
 export type StrategyPlan = z.infer<typeof StrategyPlanSchema>;
 
 export const QualiAdviceSchema = z.object({
-  action: z.enum(["OUT_NOW", "WAIT", "FINAL_RUN", "STAY_IN"]),
+  action: z.enum([
+    "OUT_NOW",
+    "WAIT",
+    "FINAL_RUN",
+    "STAY_IN",
+    "PUSH",
+    "PREP",
+    "COOL_TYRES",
+    "ABORT_RUN",
+    "BOX_THIS_LAP",
+  ]),
   inMinutes: z.number(),
   compound: z.string(),
   explanation: z.string(),
