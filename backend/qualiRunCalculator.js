@@ -107,6 +107,13 @@ export function computeQualiRun(state, constants = {}, config = {}) {
   if (family !== "qualifying") {
     return unavailable("not-qualifying", "Run timing is for qualifying.");
   }
+  if (state?.sessionProfile?.isOneShot) {
+    // Single flying lap: there is no next run to time.
+    return unavailable(
+      "one-shot",
+      "One-shot: one flying lap, no run timing."
+    );
+  }
   if (state.redFlagActive) {
     return unavailable("red-flag", "Red flag. No runs until restart.");
   }

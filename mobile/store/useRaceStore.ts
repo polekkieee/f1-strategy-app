@@ -12,6 +12,8 @@ export interface SessionProfile {
   hasFuelStrategy: boolean;
   isTimedSession: boolean;
   aiMode: "race" | "quali" | "none";
+  /** One-shot quali/shootout: single flying lap, no strategy at all. */
+  isOneShot: boolean;
 }
 
 export const UNKNOWN_SESSION_PROFILE: SessionProfile = {
@@ -23,6 +25,7 @@ export const UNKNOWN_SESSION_PROFILE: SessionProfile = {
   hasFuelStrategy: false,
   isTimedSession: false,
   aiMode: "none",
+  isOneShot: false,
 };
 
 // Deterministic rejoin-traffic projection from the backend

@@ -913,7 +913,8 @@ function dispatchPacket(state, packet) {
   // constants; recompute per packet so the RUN? answer and any future
   // proactive "margin gone" trigger never read a stale slack.
   state.qualiRun =
-    state.sessionProfile?.family === "qualifying"
+    state.sessionProfile?.family === "qualifying" &&
+    !state.sessionProfile?.isOneShot
       ? computeQualiRun(state, state.circuitConstants ?? {})
       : null;
   return state;

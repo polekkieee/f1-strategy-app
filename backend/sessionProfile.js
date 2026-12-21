@@ -28,6 +28,15 @@ const FAMILY_BY_ID = {
 
 // Elimination cut position per qualifying format. Q3 / shootout 3 / short /
 // one-shot have no cut (pole fight or single run), so null = no cut to show.
+// One-shot formats (spec appendix: 9 = One-Shot Qualifying,
+// 14 = One-Shot Sprint Shootout): a single flying lap, no garage, no
+// run planning, no pit stop for tyres/fuel. There is no strategy to
+// give — Sam drove one and the quali advice was nonsense. They keep
+// the qualifying family (clock/position/best-lap panels still fit)
+// but get aiMode "none" like TT/practice, which switches off AI
+// triggers, the strategy endpoint (409) and the RUN? calculator.
+const ONE_SHOT_IDS = new Set([9, 14]);
+
 const CUT_POSITION_BY_ID = {
   5: 15, // Q1
   6: 10, // Q2
@@ -78,11 +87,16 @@ const CAPABILITIES = {
 export function sessionProfileForTypeId(sessionTypeId) {
   const id = Number.isInteger(sessionTypeId) ? sessionTypeId : 0;
   const family = FAMILY_BY_ID[id] ?? "unknown";
+  const isOneShot = ONE_SHOT_IDS.has(id);
   return {
     family,
     sessionTypeId: id,
     cutPosition: CUT_POSITION_BY_ID[id] ?? null,
     ...CAPABILITIES[family],
+    isOneShot,
+    // One-shot overrides the qualifying capabilities: no AI, and no
+    // session clock to manage runs against.
+    ...(isOneShot ? { aiMode: "none", isTimedSession: false } : {}),
   };
 }
 
