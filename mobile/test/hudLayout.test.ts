@@ -170,9 +170,9 @@ describe("Dash layout (single primary HUD, ADR-0004)", () => {
     ]) {
       assert.ok(!texts.includes(gone), `dash must not show ${gone}`);
     }
-    // ERS lane always carries useful info (label + percentage), so the
-    // space under the fuel gauge is never a dead empty strip
-    assert.ok(texts.includes("ERS"), "dash must show ERS label");
+    // ERS lane always carries useful info (bar + percentage, no label or
+    // deploy-mode text), so the space under the fuel gauge is never dead
+    assert.ok(!texts.includes("ERS"), "dash must not show ERS label");
     assert.ok(texts.includes("50%"), "dash must show ERS percentage");
     assert.ok(!texts.includes("POST-RACE SUMMARY"));
   });

@@ -2,13 +2,7 @@ import { memo } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import type { FuelErs } from "../../utils/dashData";
 import { FUEL_STATUS_COLORS } from "../../utils/fuel";
-import {
-  palette,
-  radii,
-  spacing,
-  tabularNums,
-  type as typeScale,
-} from "../../ui/theme";
+import { palette, radii, spacing, tabularNums } from "../../ui/theme";
 import { PanelView } from "./Panel";
 
 export interface FuelErsPanelViewProps {
@@ -23,9 +17,9 @@ const ERS_LOW_PERCENT = 25;
  * Right zone (bottom), radicaal rustig: fuel margin as one big number
  * on its gauge (markers, no scale labels, no status badge — colour and
  * sign carry it). Under it a fixed-height ERS lane that always carries
- * useful info — label, deploy mode, bar and percentage — so the panel
- * never shows a dead empty strip and never shifts layout while racing,
- * whatever the ERS value (or absence of data) is.
+ * useful info — bar and percentage, no label or deploy-mode text — so
+ * the panel never shows a dead empty strip and never shifts layout
+ * while racing, whatever the ERS value (or absence of data) is.
  */
 export function FuelErsPanelView({
   fuelErs,
@@ -82,12 +76,6 @@ export function FuelErsPanelView({
               : `ERS ${fuelErs.ersText}, deploy mode ${fuelErs.ersModeText.toLowerCase()}`
           }
         >
-          <View style={s.ersHeader}>
-            <Text style={s.ersLabel}>ERS</Text>
-            <Text style={s.ersMode} numberOfLines={1}>
-              {fuelErs.ersModeText}
-            </Text>
-          </View>
           <View style={s.ersRow}>
             <View style={[s.track, s.ersTrack]}>
               <View
@@ -120,12 +108,15 @@ const s = StyleSheet.create({
     flex: 1,
     justifyContent: "space-between",
   },
+  // One step below the primary scale: tyre percentages are the main
+  // numbers in this zone, fuel margin supports them.
   fuelValue: {
-    ...typeScale.primary,
+    fontSize: 28,
+    fontWeight: "900",
     ...tabularNums,
   },
   fuelValueCompact: {
-    ...typeScale.primaryCompact,
+    fontSize: 24,
   },
   track: {
     height: 10,
@@ -158,34 +149,18 @@ const s = StyleSheet.create({
   // so nothing in the dash ever shifts while racing.
   ersBlock: {
     height: 44,
-    justifyContent: "space-between",
+    justifyContent: "center",
     marginTop: spacing.sm,
-  },
-  ersHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    height: 16,
-  },
-  ersLabel: {
-    ...typeScale.label,
-    color: palette.muted,
-  },
-  ersMode: {
-    ...typeScale.label,
-    color: palette.text,
-    minWidth: 72,
-    textAlign: "right",
   },
   ersRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
-    height: 20,
+    height: 28,
   },
   ersTrack: {
     flex: 1,
-    height: 10,
+    height: 14,
     marginTop: 0,
   },
   ersFill: {
@@ -197,9 +172,9 @@ const s = StyleSheet.create({
   },
   ersPercent: {
     color: palette.text,
-    fontSize: 16,
+    fontSize: 20,
     fontWeight: "900",
-    minWidth: 48,
+    minWidth: 56,
     textAlign: "right",
     ...tabularNums,
   },
