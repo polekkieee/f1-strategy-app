@@ -44,6 +44,13 @@ app.get("/health", (req, res) => {
       racePhase: raceStore.state.racePhase,
       sessionFamily: raceStore.state.sessionProfile?.family ?? "unknown",
       handledPacketCount: raceStore.state.packetCount,
+      // Phase A completeness: are the engineer fields actually moving?
+      trackLength: raceStore.state.trackLength,
+      lapDistance: raceStore.state.lapDistance,
+      participantsKnown: raceStore.state.participants?.length ?? 0,
+      lobbySettingsKnown: raceStore.state.lobbySettings !== null,
+      flashbackCount: raceStore.state.flashbackCount,
+      redFlagActive: raceStore.state.redFlagActive,
     },
   });
 });

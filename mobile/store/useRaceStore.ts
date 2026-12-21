@@ -134,12 +134,118 @@ export interface RaceState {
   airTemperature: number | null;
   packetCount: number;
   gamePaused: boolean;
+  // Voice-engineer phase A telemetry completeness. Null = game has not
+  // sent it yet; never render null as a measured zero.
+  trackLength: number | null;
+  sector2StartDistance: number | null;
+  sector3StartDistance: number | null;
+  pitSpeedLimitKmh: number | null;
+  marshalZones: MarshalZone[];
+  weekendStructure: string[];
+  sessionLengthCode: number | null;
+  ruleSetCode: number | null;
+  gameModeCode: number | null;
+  formulaCode: number | null;
+  aiDifficulty: number | null;
+  networkGame: boolean | null;
+  equalCarPerformance: boolean | null;
+  safetyCarPeriods: number | null;
+  virtualSafetyCarPeriods: number | null;
+  redFlagPeriods: number | null;
+  lobbySettings: LobbySettings | null;
+  lapDistance: number | null;
+  totalDistance: number | null;
+  currentLapTimeMs: number | null;
+  safetyCarDelta: number | null;
+  totalWarnings: number | null;
+  cornerCuttingWarnings: number | null;
+  unservedDriveThroughPens: number | null;
+  unservedStopGoPens: number | null;
+  pitLaneTimerActive: boolean;
+  pitLaneTimeInLaneMs: number | null;
+  pitStopTimerMs: number | null;
+  pitStopShouldServePen: boolean | null;
+  speedTrapFastestKmh: number | null;
+  fuelInTankKg: number | null;
+  fuelCapacityKg: number | null;
+  fuelMixCode: number | null;
+  drsAllowed: boolean | null;
+  drsActivationDistanceM: number | null;
+  fiaFlagCode: number | null;
+  ersHarvestedMgukJ: number | null;
+  ersHarvestedMguhJ: number | null;
+  ersDeployedThisLapJ: number | null;
+  pitLimiterOn: boolean | null;
+  tractionControlCode: number | null;
+  antiLockBrakesOn: boolean | null;
+  frontBrakeBiasPercent: number | null;
+  participants: Participant[];
+  redFlagActive: boolean;
+  chequeredFlag: boolean;
+  drsEnabled: boolean | null;
+  safetyCarEvent: { typeCode: number | null; eventCode: number | null } | null;
+  fastestLapEvent: {
+    carIndex: number | null;
+    lapTimeSeconds: number | null;
+  } | null;
+  lastCollision: {
+    carIndexA: number | null;
+    carIndexB: number | null;
+  } | null;
+  flashbackCount: number;
+  lastFlashback: {
+    sessionTime: number | null;
+    frameIdentifier: number | null;
+  } | null;
+  penaltiesResyncPending: boolean;
+}
+
+export interface MarshalZone {
+  startFraction: number | null;
+  flag: number; // -1 unknown, 0 none, 1 green, 2 blue, 3 yellow
+}
+
+export interface LobbySettings {
+  parcFermeRules: number | null;
+  safetyCar: number | null;
+  redFlags: number | null;
+  carDamage: number | null;
+  carDamageRate: number | null;
+  collisions: number | null;
+  cornerCuttingStringency: number | null;
+  flashbackLimit: number | null;
+  recoveryMode: number | null;
+  formationLap: number | null;
+  pitStopExperience: number | null;
+  lowFuelMode: number | null;
+  surfaceType: number | null;
+  tyreTemperature: number | null;
+  pitLaneTyreSim: number | null;
+  assists: {
+    steering: number | null;
+    braking: number | null;
+    gearbox: number | null;
+    pit: number | null;
+    pitRelease: number | null;
+    ers: number | null;
+    drs: number | null;
+    dynamicRacingLine: number | null;
+  };
+}
+
+export interface Participant {
+  carIndex: number;
+  name: string;
+  teamName: string;
+  aiControlled: boolean | null;
+  raceNumber: number | null;
+  driverId: number | null;
 }
 
 export type RacePhase =
   "waiting" | "grid" | "formation" | "lights" | "racing" | "completed" | "none";
 
-const initialState: RaceState = {
+export const initialRaceState: RaceState = {
   timestamp: 0,
   sessionStatus: "active",
   sessionUID: "",
@@ -217,6 +323,59 @@ const initialState: RaceState = {
   airTemperature: null,
   packetCount: 0,
   gamePaused: false,
+  trackLength: null,
+  sector2StartDistance: null,
+  sector3StartDistance: null,
+  pitSpeedLimitKmh: null,
+  marshalZones: [],
+  weekendStructure: [],
+  sessionLengthCode: null,
+  ruleSetCode: null,
+  gameModeCode: null,
+  formulaCode: null,
+  aiDifficulty: null,
+  networkGame: null,
+  equalCarPerformance: null,
+  safetyCarPeriods: null,
+  virtualSafetyCarPeriods: null,
+  redFlagPeriods: null,
+  lobbySettings: null,
+  lapDistance: null,
+  totalDistance: null,
+  currentLapTimeMs: null,
+  safetyCarDelta: null,
+  totalWarnings: null,
+  cornerCuttingWarnings: null,
+  unservedDriveThroughPens: null,
+  unservedStopGoPens: null,
+  pitLaneTimerActive: false,
+  pitLaneTimeInLaneMs: null,
+  pitStopTimerMs: null,
+  pitStopShouldServePen: null,
+  speedTrapFastestKmh: null,
+  fuelInTankKg: null,
+  fuelCapacityKg: null,
+  fuelMixCode: null,
+  drsAllowed: null,
+  drsActivationDistanceM: null,
+  fiaFlagCode: null,
+  ersHarvestedMgukJ: null,
+  ersHarvestedMguhJ: null,
+  ersDeployedThisLapJ: null,
+  pitLimiterOn: null,
+  tractionControlCode: null,
+  antiLockBrakesOn: null,
+  frontBrakeBiasPercent: null,
+  participants: [],
+  redFlagActive: false,
+  chequeredFlag: false,
+  drsEnabled: null,
+  safetyCarEvent: null,
+  fastestLapEvent: null,
+  lastCollision: null,
+  flashbackCount: 0,
+  lastFlashback: null,
+  penaltiesResyncPending: false,
 };
 
 interface RaceStore extends RaceState {
@@ -234,6 +393,9 @@ const ARRAY_KEYS = [
   "bestSectorTimes",
   "lastSectorTimes",
   "gridBestLapTimes",
+  "marshalZones",
+  "weekendStructure",
+  "participants",
 ] as const;
 
 function syncLegacyCompound<T extends keyof RaceState>(
@@ -250,7 +412,7 @@ function syncLegacyCompound<T extends keyof RaceState>(
 }
 
 export const useRaceStore = create<RaceStore>((set) => ({
-  ...initialState,
+  ...initialRaceState,
   isConnected: false,
   lastUpdateMs: 0,
   setConnectionStatus: (isConnected) => set({ isConnected }),
@@ -299,9 +461,14 @@ export interface ForecastSample {
 
 export interface TyreSet {
   visualCompound: string;
+  actualCompound?: string;
   wear: number; // %
   lapsLeft: number; // m_lifeSpan = Laps left in this tyre set
   usableLife: number; // max number of laps recommended for this compound
+  // Game's own lap-time estimate vs the fitted set (ms, negative =
+  // faster); null when the packet does not carry it.
+  lapDeltaTimeMs?: number | null;
+  recommendedSessionCode?: number | null;
 }
 
 export function parseDamage(s: string) {

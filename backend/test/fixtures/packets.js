@@ -317,6 +317,40 @@ export function createTyreSetsPacket(overrides = {}) {
   };
 }
 
+export function createParticipantData(overrides = {}) {
+  return {
+    m_aiControlled: 1,
+    m_driverId: 0,
+    m_networkId: 0,
+    m_teamId: 0,
+    m_myTeam: 0,
+    m_raceNumber: 1,
+    m_nationality: 0,
+    m_name: "VERSTAPPEN",
+    m_yourTelemetry: 1,
+    m_showOnlineNames: 1,
+    m_techLevel: 0,
+    m_platform: 255,
+    m_numColours: 0,
+    m_liveryColours: [],
+    ...overrides,
+  };
+}
+
+export function createParticipantsPacket(overrides = {}) {
+  const { m_header, m_participants, ...rest } = overrides;
+  const participants = m_participants ?? [createParticipantData()];
+  return {
+    m_header: createPacketHeader({
+      m_packetId: PACKET_IDS.PARTICIPANTS,
+      ...m_header,
+    }),
+    m_numActiveCars: participants.length,
+    m_participants: participants,
+    ...rest,
+  };
+}
+
 export const headerFixture = createPacketHeader();
 export const sessionPacketFixture = createSessionPacket();
 export const lapDataPacketFixture = createLapDataPacket({

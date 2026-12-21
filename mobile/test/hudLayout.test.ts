@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { palette } from "../ui/theme";
 import { buildDashData, type DashRaceInput } from "../utils/dashData";
+import { initialRaceState } from "../store/useRaceStore";
 import { profileForFamily } from "../utils/sessionProfile";
 import {
   collectNodes,
@@ -16,6 +17,7 @@ const NOW = 1_700_000_000_000;
 
 function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
   return {
+    ...initialRaceState,
     timestamp: 1,
     sessionStatus: "active",
     sessionUID: "",

@@ -12,7 +12,7 @@ import {
   ZERO_INSETS,
   type EdgeInsets,
 } from "../../utils/safeArea";
-import { useRaceStore } from "../../store/useRaceStore";
+import { initialRaceState, useRaceStore } from "../../store/useRaceStore";
 import { useSettingsStore } from "../../store/useSettingsStore";
 import { useStrategyStore } from "../../store/useStrategyStore";
 import { usePostRaceStore } from "../../store/usePostRaceStore";
@@ -211,7 +211,7 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
   const { portrait, compact } = dashTier(width, height);
   const now = useNow();
 
-  const race = useRaceStore(
+  const selectedRace = useRaceStore(
     useShallow((s) => ({
       timestamp: s.timestamp,
       sessionStatus: s.sessionStatus,
@@ -294,6 +294,9 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
       lastUpdateMs: s.lastUpdateMs,
     }))
   );
+  // Fields the selector does not subscribe to (phase-A telemetry the
+  // dash does not render yet) fall back to honest initial values.
+  const race = { ...initialRaceState, ...selectedRace };
   const strategy = useStrategyStore(
     useShallow((s) => ({
       plan: s.plan,

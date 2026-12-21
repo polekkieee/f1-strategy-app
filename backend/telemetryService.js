@@ -90,6 +90,11 @@ function getPacketTimestamp(packet) {
   return typeof sessionTime === "number" ? Math.round(sessionTime * 1000) : 0;
 }
 
+// Unknown stays unknown: only finite numbers become measurements.
+const numOrNull = (v) =>
+  typeof v === "number" && Number.isFinite(v) ? v : null;
+const boolOrNull = (v) => (v === 0 || v === 1 ? v === 1 : null);
+
 function getPlayerCarIndex(packet) {
   return packet?.m_header?.m_playerCarIndex ?? 0;
 }
@@ -202,6 +207,69 @@ function handleSession(state, sessionData) {
   state.gamePaused = sessionData.m_gamePaused === 1;
   state.trackTemperature = sessionData.m_trackTemperature ?? null;
   state.airTemperature = sessionData.m_airTemperature ?? null;
+  // Phase A: track geometry, weekend structure and lobby settings.
+  state.trackLength = numOrNull(sessionData.m_trackLength) || null;
+  state.sector2StartDistance = numOrNull(sessionData.m_sector2LapDistanceStart);
+  state.sector3StartDistance = numOrNull(sessionData.m_sector3LapDistanceStart);
+  state.pitSpeedLimitKmh = numOrNull(sessionData.m_pitSpeedLimit);
+  const zoneCount = sessionData.m_numMarshalZones ?? 0;
+  state.marshalZones = (sessionData.m_marshalZones ?? [])
+    .slice(0, zoneCount)
+    .filter(Boolean)
+    .map((zone) => ({
+      startFraction: numOrNull(zone.m_zoneStart),
+      flag: numOrNull(zone.m_zoneFlag) ?? -1,
+    }));
+  const weekendCount = sessionData.m_numSessionsInWeekend ?? 0;
+  state.weekendStructure = (sessionData.m_weekendStructure ?? [])
+    .slice(0, weekendCount)
+    .map((id) => F1_25_HELPERS.getSessionTypeName(id));
+  state.sessionLengthCode = numOrNull(sessionData.m_sessionLength);
+  state.ruleSetCode = numOrNull(sessionData.m_ruleSet);
+  state.gameModeCode = numOrNull(sessionData.m_gameMode);
+  state.formulaCode = numOrNull(sessionData.m_formula);
+  state.aiDifficulty = numOrNull(sessionData.m_aiDifficulty);
+  state.networkGame = boolOrNull(sessionData.m_networkGame);
+  state.equalCarPerformance = boolOrNull(sessionData.m_equalCarPerformance);
+  state.safetyCarPeriods = numOrNull(sessionData.m_numSafetyCarPeriods);
+  state.virtualSafetyCarPeriods = numOrNull(
+    sessionData.m_numVirtualSafetyCarPeriods
+  );
+  state.redFlagPeriods = numOrNull(sessionData.m_numRedFlagPeriods);
+  // Only claim lobby settings when the packet actually carries them
+  // (older formats / synthetic packets may omit the whole block).
+  state.lobbySettings =
+    sessionData.m_parcFermeRules === undefined
+      ? state.lobbySettings
+      : {
+          parcFermeRules: numOrNull(sessionData.m_parcFermeRules),
+          safetyCar: numOrNull(sessionData.m_safetyCar),
+          redFlags: numOrNull(sessionData.m_redFlags),
+          carDamage: numOrNull(sessionData.m_carDamage),
+          carDamageRate: numOrNull(sessionData.m_carDamageRate),
+          collisions: numOrNull(sessionData.m_collisions),
+          cornerCuttingStringency: numOrNull(
+            sessionData.m_cornerCuttingStringency
+          ),
+          flashbackLimit: numOrNull(sessionData.m_flashbackLimit),
+          recoveryMode: numOrNull(sessionData.m_recoveryMode),
+          formationLap: numOrNull(sessionData.m_formationLap),
+          pitStopExperience: numOrNull(sessionData.m_pitStopExperience),
+          lowFuelMode: numOrNull(sessionData.m_lowFuelMode),
+          surfaceType: numOrNull(sessionData.m_surfaceType),
+          tyreTemperature: numOrNull(sessionData.m_tyreTemperature),
+          pitLaneTyreSim: numOrNull(sessionData.m_pitLaneTyreSim),
+          assists: {
+            steering: numOrNull(sessionData.m_steeringAssist),
+            braking: numOrNull(sessionData.m_brakingAssist),
+            gearbox: numOrNull(sessionData.m_gearboxAssist),
+            pit: numOrNull(sessionData.m_pitAssist),
+            pitRelease: numOrNull(sessionData.m_pitReleaseAssist),
+            ers: numOrNull(sessionData.m_ERSAssist),
+            drs: numOrNull(sessionData.m_DRSAssist),
+            dynamicRacingLine: numOrNull(sessionData.m_dynamicRacingLine),
+          },
+        };
   // Family/game rejoin prediction may only arrive with this packet.
   refreshRejoinProjection(state);
 }
@@ -243,6 +311,12 @@ function updateFieldFromLapData(state, lapData, playerCarIndex) {
     entry.numPitStops = car.m_numPitStops ?? 0;
     entry.resultStatus = car.m_resultStatus ?? 2;
     entry.lastLapTime = (car.m_lastLapTimeInMS ?? 0) / 1000;
+    entry.lapDistance = numOrNull(car.m_lapDistance);
+    entry.driverStatus = numOrNull(car.m_driverStatus);
+    const participant = (state.participants ?? []).find(
+      (p) => p.carIndex === idx
+    );
+    if (participant) entry.name = participant.name;
   });
   // Drop cars that left the classification so stale entries cannot
   // become phantom traffic in the projection.
@@ -287,6 +361,37 @@ function handleLapData(state, lapData) {
   state.sector = Number.isInteger(me.m_sector) ? me.m_sector : -1;
   state.numPitStopsTaken = me.m_numPitStops;
   state.totalPenaltySeconds = me.m_penalties; // accumulated seconds
+  state.lapDistance = numOrNull(me.m_lapDistance);
+  state.totalDistance = numOrNull(me.m_totalDistance);
+  state.currentLapTimeMs = numOrNull(me.m_currentLapTimeInMS);
+  state.safetyCarDelta = numOrNull(me.m_safetyCarDelta);
+  state.totalWarnings = numOrNull(me.m_totalWarnings);
+  state.cornerCuttingWarnings = numOrNull(me.m_cornerCuttingWarnings);
+  state.unservedDriveThroughPens = numOrNull(me.m_numUnservedDriveThroughPens);
+  state.unservedStopGoPens = numOrNull(me.m_numUnservedStopGoPens);
+  state.pitLaneTimerActive = me.m_pitLaneTimerActive === 1;
+  state.pitLaneTimeInLaneMs = state.pitLaneTimerActive
+    ? numOrNull(me.m_pitLaneTimeInLaneInMS)
+    : null;
+  state.pitStopTimerMs =
+    me.m_pitStopTimerInMS > 0 ? me.m_pitStopTimerInMS : null;
+  state.pitStopShouldServePen = boolOrNull(me.m_pitStopShouldServePen);
+  state.speedTrapFastestKmh =
+    me.m_speedTrapFastestSpeed > 0 ? me.m_speedTrapFastestSpeed : null;
+  if (state.penaltiesResyncPending) {
+    // First LapData after a flashback is the truth about penalties in
+    // the new timeline; PENA events from the rewound timeline must not
+    // be talked about again. Rebuild actionable penalties from counts.
+    state.playerPenalties = [
+      ...Array(state.unservedDriveThroughPens ?? 0).fill(
+        ACTIONABLE_PENALTIES.DRIVE_THROUGH
+      ),
+      ...Array(state.unservedStopGoPens ?? 0).fill(
+        ACTIONABLE_PENALTIES.STOP_AND_GO
+      ),
+    ];
+    state.penaltiesResyncPending = false;
+  }
 
   if (me.m_currentLapNum < state.currentLap) {
     // Flashback / session restart rewound the lap counter: drop history
@@ -436,6 +541,22 @@ function handleCarStatus(state, carStatusData) {
       ? myStatus.m_ersDeployMode
       : null;
   state.fuelRemainingLaps = myStatus.m_fuelRemainingLaps;
+  state.fuelInTankKg = numOrNull(myStatus.m_fuelInTank);
+  state.fuelCapacityKg = numOrNull(myStatus.m_fuelCapacity);
+  state.fuelMixCode = numOrNull(myStatus.m_fuelMix);
+  state.drsAllowed = boolOrNull(myStatus.m_drsAllowed);
+  state.drsActivationDistanceM = numOrNull(myStatus.m_drsActivationDistance);
+  // Parser spells it m_vehicleFiaFlags; accept the spec spelling too.
+  state.fiaFlagCode = numOrNull(
+    myStatus.m_vehicleFiaFlags ?? myStatus.m_vehicleFIAFlags
+  );
+  state.ersHarvestedMgukJ = numOrNull(myStatus.m_ersHarvestedThisLapMGUK);
+  state.ersHarvestedMguhJ = numOrNull(myStatus.m_ersHarvestedThisLapMGUH);
+  state.ersDeployedThisLapJ = numOrNull(myStatus.m_ersDeployedThisLap);
+  state.pitLimiterOn = boolOrNull(myStatus.m_pitLimiterStatus);
+  state.tractionControlCode = numOrNull(myStatus.m_tractionControl);
+  state.antiLockBrakesOn = boolOrNull(myStatus.m_antiLockBrakes);
+  state.frontBrakeBiasPercent = numOrNull(myStatus.m_frontBrakeBias);
 }
 
 function clampWear(val) {
@@ -521,6 +642,14 @@ function handleEvent(state, eventData) {
               airTemperature: state.airTemperature,
               safetyCarStatusCode: state.safetyCarStatusCode,
               packetCount: state.packetCount,
+              trackLength: state.trackLength,
+              sector2StartDistance: state.sector2StartDistance,
+              sector3StartDistance: state.sector3StartDistance,
+              pitSpeedLimitKmh: state.pitSpeedLimitKmh,
+              marshalZones: state.marshalZones,
+              weekendStructure: state.weekendStructure,
+              lobbySettings: state.lobbySettings,
+              participants: state.participants,
             };
       resetState(state);
       Object.assign(state, keep);
@@ -561,6 +690,56 @@ function handleEvent(state, eventData) {
         removeFirstPlayerPenalty(state, ACTIONABLE_PENALTIES.STOP_AND_GO);
       }
       break;
+    case "RDFL": // Red flag: session stopped, engineer must not plan runs
+      state.redFlagActive = true;
+      break;
+    case "SCAR": // Safety car deployed/returning/resume
+      state.safetyCarEvent = {
+        typeCode: numOrNull(eventData.m_eventDetails?.safetyCarType),
+        eventCode: numOrNull(eventData.m_eventDetails?.eventType),
+      };
+      break;
+    case "DRSE":
+      state.drsEnabled = true;
+      break;
+    case "DRSD":
+      state.drsEnabled = false;
+      break;
+    case "CHQF": // Chequered flag: no new flying lap can start
+      state.chequeredFlag = true;
+      break;
+    case "FTLP":
+      state.fastestLapEvent = {
+        carIndex: numOrNull(eventData.m_eventDetails?.vehicleIdx),
+        lapTimeSeconds: numOrNull(eventData.m_eventDetails?.lapTime),
+      };
+      break;
+    case "COLL":
+      state.lastCollision = {
+        carIndexA: numOrNull(eventData.m_eventDetails?.vehicle1Idx),
+        carIndexB: numOrNull(eventData.m_eventDetails?.vehicle2Idx),
+      };
+      break;
+    case "FLBK": {
+      // Flashback: the timeline rewound. Everything derived from the
+      // rewound stretch is suspect until fresh packets re-sync it:
+      // actionable penalties are cleared and rebuilt from the next
+      // LapData counts, and the advice log voids open advice (it
+      // watches flashbackCount). Lap history rewind is handled in
+      // handleLapData when the lap counter drops.
+      state.flashbackCount = (state.flashbackCount ?? 0) + 1;
+      state.lastFlashback = {
+        sessionTime: numOrNull(eventData.m_eventDetails?.flashbackSessionTime),
+        frameIdentifier: numOrNull(
+          eventData.m_eventDetails?.flashbackFrameIdentifier
+        ),
+      };
+      state.playerPenalties = [];
+      state.penaltiesResyncPending = true;
+      state.redFlagActive = false;
+      state.chequeredFlag = false;
+      break;
+    }
     default:
       break;
   }
@@ -630,9 +809,36 @@ function handleTyreSets(state, tyreSetsData) {
           wear: set.m_wear,
           lapsLeft: set.m_lifeSpan,
           usableLife: set.m_usableLife,
+          // The game's own estimate vs the fitted set (ms, negative =
+          // faster). Null when the packet does not carry it.
+          lapDeltaTimeMs: numOrNull(set.m_lapDeltaTime),
+          recommendedSessionCode: numOrNull(set.m_recommendedSession),
         });
       }
     });
+  }
+}
+
+function handleParticipants(state, participantsData) {
+  state.timestamp = getPacketTimestamp(participantsData);
+  const active = participantsData.m_numActiveCars ?? 0;
+  state.participants = (participantsData.m_participants ?? [])
+    .slice(0, active > 0 ? active : undefined)
+    .map((p, idx) => ({
+      carIndex: idx,
+      name: typeof p?.m_name === "string" ? p.m_name.trim() : "",
+      teamName: F1_25_HELPERS.getTeamName(p?.m_teamId),
+      aiControlled: boolOrNull(p?.m_aiControlled),
+      raceNumber: numOrNull(p?.m_raceNumber),
+      driverId: numOrNull(p?.m_driverId),
+    }))
+    .filter((p) => p.name !== "");
+  // Merge names into the field snapshot so rejoin/relative can name cars.
+  for (const entry of state.fieldCars ?? []) {
+    const participant = state.participants.find(
+      (p) => p.carIndex === entry.carIndex
+    );
+    if (participant) entry.name = participant.name;
   }
 }
 
@@ -685,6 +891,9 @@ function dispatchPacket(state, packet) {
     case PACKET_IDS.SESSION_HISTORY:
       handleSessionHistory(state, packet);
       break;
+    case PACKET_IDS.PARTICIPANTS:
+      handleParticipants(state, packet);
+      break;
     default:
       break;
   }
@@ -712,6 +921,7 @@ const HANDLED_PACKET_IDS = new Set([
   PACKET_IDS.CAR_DAMAGE,
   PACKET_IDS.TYRE_SETS,
   PACKET_IDS.SESSION_HISTORY,
+  PACKET_IDS.PARTICIPANTS,
 ]);
 
 export function start() {

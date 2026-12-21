@@ -139,3 +139,23 @@ Irreparable faults never justify a stop on their own. Time penalties
 get a plan too: serve at a coming stop when one is still owed,
 otherwise the gap behind at the flag must cover the seconds, with
 the shortfall named.
+
+## Telemetry completeness (voice-engineer phase A)
+
+The backend now parses the fields the game already sent but PitAI
+ignored: track position (`lapDistance`/`trackLength`, sector starts),
+pit-lane timers (measured pit-lane/stop time instead of only the 22s
+assumption), penalty types and warnings, safety-car delta, fuel in
+kg + mix, DRS status, FIA/marshal flags, ERS harvest/deploy, the
+game's own `lapDeltaTime` estimate per tyre set, participant names,
+weekend structure and the lobby settings of the current session
+(parc fermé, safety-car/red-flag frequency, damage, assists).
+Event codes RDFL/SCAR/DRSE/DRSD/CHQF/FTLP/COLL are tracked, and
+FLBK (flashback) voids open advice in the log (`void-flashback`) and
+clears actionable penalties until the next LapData packet re-syncs
+them from the unserved counts — the engineer never talks about a
+penalty from a rewound timeline. Unknown values stay `null`, never a
+fake zero. `GET /health` shows whether the new fields are moving
+(track length, lap distance, participants, lobby settings, flashback
+count). This is the fundament for the quali run-timing calculator
+and, later, voice conversation.
