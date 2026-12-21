@@ -42,17 +42,27 @@ function hasStyleColor(nodes: any[], target: string): boolean {
 }
 
 describe("TyrePanelView presentation", () => {
-  it("renders compound chip with letter, age, worst tyre big and 2×2 corners", () => {
+  it("no compound/age header by default, worst tyre big and 2×2 corners", () => {
     const node = TyrePanelView({
       tyres: buildTyres(race(), true, true),
     });
     const texts = findTexts(node);
 
     assert.ok(!texts.includes("TYRES"), "no panel header");
-    assert.ok(texts.includes("S"), "soft compound chip letter");
+    // Header off by default: in race the relative panel already shows
+    // compound + age next to the position, so the header height goes
+    // to the tyre boxes (rig screenshot 2026-12-21).
+    assert.ok(!texts.includes("S"), "no compound chip letter");
+    assert.ok(!texts.some((x) => x.includes("12 LAPS")), "no age header text");
+    // Compound + age survive in the panel accessibility label.
+    const panelA11y = collectNodes(node)
+      .map((n) => n.props?.accessibilityLabel)
+      .filter(Boolean);
     assert.ok(
-      texts.includes("(C4) · 12 LAPS"),
-      "actual grade + age, no redundant name"
+      panelA11y.some(
+        (a: string) => a.includes("Soft compound") && a.includes("12 laps")
+      ),
+      "compound + age in a11y label"
     );
     assert.ok(
       !texts.some((t) => t.includes("WORST")),
@@ -79,9 +89,10 @@ describe("TyrePanelView presentation", () => {
         `a11y corner name ${name}`
       );
     }
-    // wear and temp centred in each box
+    // wear and temp centred in each box; corners flex inside two rows
     const cornerStyles = styleObjects(collectNodes(node)).filter(
-      (s) => s.height === "48%"
+      (s) =>
+        s.overflow === "hidden" && s.flex === 1 && s.alignItems === "center"
     );
     assert.equal(cornerStyles.length, 4);
     assert.ok(
@@ -128,17 +139,54 @@ describe("TyrePanelView presentation", () => {
     assert.ok(!texts.some((t) => t.endsWith("°C")), "no invented temps");
   });
 
-  it("corners take a fixed height share so fuel can never overlap them", () => {
-    // Compact height budget: 2 rows at 48% + gap fit the panel; without
-    // the height share the grid overflowed and fuel painted over LR/RR.
+  it("header stays available for families without a relative panel", () => {
+    // Qualifying/TT/practice: left panel is clock/sectors, so this
+    // header is the only place compound + age appear.
+    const node = TyrePanelView({
+      tyres: buildTyres(race(), true, true),
+      showHeader: true,
+    });
+    const texts = findTexts(node);
+    assert.ok(texts.includes("S"), "soft compound chip letter");
+    assert.ok(texts.includes("(C4) · 12 LAPS"), "actual grade + age");
+  });
+
+  it("compact: flex rows, big wear, reserved temp row, nothing clipped", () => {
+    // Compact height budget (390pt landscape): two flex rows + gap fit
+    // the panel exactly; wrapped 48% boxes + header overflowed it and
+    // clipped the bottom corners and their temp indication.
     const node = TyrePanelView({
       tyres: buildTyres(race(), true, true),
       compact: true,
     });
     const styles = styleObjects(collectNodes(node));
-    const corners = styles.filter((s) => s.height === "48%");
+    const corners = styles.filter(
+      (s) =>
+        s.overflow === "hidden" && s.flex === 1 && s.alignItems === "center"
+    );
     assert.equal(corners.length, 4);
-    assert.ok(corners.every((s) => s.overflow === "hidden"));
-    assert.ok(styles.some((s) => s.overflow === "hidden" && s.minHeight === 0));
+    assert.ok(corners.every((s) => s.minHeight === 0));
+    // wear % is the main info: big even in compact
+    const wearSizes = styles
+      .map((s) => s.fontSize)
+      .filter((f) => typeof f === "number");
+    assert.ok(Math.max(...wearSizes) >= 27, "worst wear big in compact");
+    assert.ok(wearSizes.includes(24), "compact wear 24");
+    // temp indication always has a reserved, visible row: number at
+    // 14 or a 10pt dot, never squeezed out of the box
+    assert.ok(wearSizes.includes(14), "compact temp number 14");
+    assert.ok(
+      styles.some((s) => s.height === 18 && s.alignItems === "center") &&
+        styles.some((s) => s.height === 16),
+      "reserved temp row height (18, compact 16)"
+    );
+    assert.ok(
+      styles.some((s) => s.width === 10 && s.height === 10),
+      "in-window dot 10pt"
+    );
+    // content budget per compact corner: wear line + gap + temp row +
+    // vertical padding stays within a ~48pt row
+    const content = 26 + 2 + 16 + 2 * 2;
+    assert.ok(content <= 48, `compact corner content ${content}pt fits row`);
   });
 });

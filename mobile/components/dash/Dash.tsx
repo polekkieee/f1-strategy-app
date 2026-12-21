@@ -117,6 +117,15 @@ export function DashView({
       <RelativePanel relative={data.relative} compact={compact} />
     );
   const showFuel = data.family === "race" || data.family === "practice";
+  // Compound + age header above the tyres only where the left panel
+  // does not already show them: race/grid/unknown have the relative
+  // panel with compound + age next to the player's position, so there
+  // the header is duplicate and its height goes to the tyre boxes.
+  // Qualifying/TT/practice swap in clock/sectors, so it stays there.
+  const showTyreHeader =
+    data.family === "qualifying" ||
+    data.family === "time-trial" ||
+    data.family === "practice";
 
   if (portrait) {
     return (
@@ -140,7 +149,7 @@ export function DashView({
           </View>
           <View style={s.portraitBlock}>{leftPanel}</View>
           <View style={s.portraitBlock}>
-            <TyrePanel tyres={data.tyres} />
+            <TyrePanel tyres={data.tyres} showHeader={showTyreHeader} />
           </View>
           {showFuel ? (
             <View style={s.portraitBlock}>
@@ -176,7 +185,11 @@ export function DashView({
         </View>
         <View style={[s.colCar, compact && s.colCarCompact]}>
           <View style={s.carTyres}>
-            <TyrePanel tyres={data.tyres} compact={compact} />
+            <TyrePanel
+              tyres={data.tyres}
+              compact={compact}
+              showHeader={showTyreHeader}
+            />
           </View>
           {showFuel ? (
             <FuelErsPanel fuelErs={data.fuelErs} compact={compact} />
