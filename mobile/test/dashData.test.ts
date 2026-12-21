@@ -327,6 +327,12 @@ describe("dash mapper: pace (honest last-vs-best, no invented live delta)", () =
     assert.equal(single.deltaSeconds, null);
     assert.equal(single.deltaText, "—");
 
+    // Lap 3, lap 2 was the fastest so far: last == best with two
+    // completed laps is still not a pace measurement (rig screenshot).
+    const zero = buildPace(95.2, 95.2, [97.0, 95.2], true);
+    assert.equal(zero.deltaSeconds, null);
+    assert.equal(zero.deltaText, "—");
+
     const empty = buildPace(107, 107, [], false);
     assert.equal(empty.deltaText, "—");
     assert.equal(empty.lastText, "--:--.---");

@@ -135,8 +135,12 @@ export const VerdictPanel = memo(VerdictPanelView);
 
 const s = StyleSheet.create({
   panelUrgent: {
-    borderColor: palette.warn,
-    borderWidth: 1.5,
+    // vertical lines only, same width as the panel border so the
+    // content box never shrinks: sides warn, top/bottom stay neutral
+    borderLeftColor: palette.warn,
+    borderRightColor: palette.warn,
+    borderTopColor: palette.border,
+    borderBottomColor: palette.border,
   },
   headlineRow: {
     flexDirection: "row",

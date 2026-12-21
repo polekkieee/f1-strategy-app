@@ -248,7 +248,10 @@ export function buildPace(
   // lap 2/18). A delta needs at least two laps to compare.
   const completedLaps = (lapTimeHistory ?? []).filter((x) => x > 0).length;
   if (hasData && lastLapTime > 0 && bestLapTime > 0 && completedLaps >= 2) {
-    deltaSeconds = lastLapTime - bestLapTime;
+    const delta = lastLapTime - bestLapTime;
+    // Last lap == best lap (e.g. lap 3, lap 2 was the fastest so far)
+    // is not a pace measurement either: "±0.000s" says nothing.
+    deltaSeconds = Math.abs(delta) < 0.0005 ? null : delta;
   }
   const deltaTone =
     deltaSeconds === null || deltaSeconds === 0
@@ -804,10 +807,14 @@ export function buildCalmVerdict(
   race: DashRaceInput,
   hasData: boolean
 ): Verdict {
-  const paceDelta =
+  const rawPaceDelta =
     hasData && race.lastLapTime > 0 && race.bestLapTime > 0
       ? race.lastLapTime - race.bestLapTime
       : null;
+  const paceDelta =
+    rawPaceDelta !== null && Math.abs(rawPaceDelta) < 0.0005
+      ? null
+      : rawPaceDelta;
   const headline =
     family === "time-trial"
       ? paceDelta !== null

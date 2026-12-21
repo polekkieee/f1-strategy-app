@@ -19,14 +19,14 @@ import { usePostRaceStore } from "../../store/usePostRaceStore";
 import { useNow } from "../../hooks/useNow";
 import { buildDashData, dashTier, type DashData } from "../../utils/dashData";
 import type { PromptKey } from "../../utils/dashData";
-import { palette, radii, spacing } from "../../ui/theme";
+import { palette, spacing } from "../../ui/theme";
 import { StatusStrip } from "./StatusStrip";
 import { RelativePanel } from "./RelativePanel";
 import { VerdictPanel } from "./VerdictPanel";
 import { TyrePanel } from "./TyrePanel";
 import { FuelErsPanel } from "./FuelErsPanel";
 import { PromptStrip } from "./PromptStrip";
-import { BannerLane } from "./AlertOverlay";
+import { AlertSideLines, BannerLane } from "./AlertOverlay";
 import { QualiPanel, SectorPanel } from "./SessionPanels";
 
 export interface DashViewProps {
@@ -133,11 +133,7 @@ export function DashView({
         {statusStrip}
         <ScrollView
           style={s.portraitScroll}
-          contentContainerStyle={[
-            s.portraitContent,
-            stale && s.staleDim,
-            data.safetyCarActive && s.safetyCarFrame,
-          ]}
+          contentContainerStyle={[s.portraitContent, stale && s.staleDim]}
           showsVerticalScrollIndicator={false}
         >
           <View style={s.portraitVerdict}>
@@ -156,6 +152,10 @@ export function DashView({
               <FuelErsPanel fuelErs={data.fuelErs} />
             </View>
           ) : null}
+          <AlertSideLines
+            alerts={data.alerts}
+            safetyCarActive={data.safetyCarActive}
+          />
         </ScrollView>
         {bannerLane}
         {promptStrip}
@@ -166,14 +166,7 @@ export function DashView({
   return (
     <View style={[s.root, compact && s.rootCompact, pad]}>
       {statusStrip}
-      <View
-        style={[
-          s.main,
-          compact && s.mainCompact,
-          stale && s.staleDim,
-          data.safetyCarActive && s.safetyCarFrame,
-        ]}
-      >
+      <View style={[s.main, compact && s.mainCompact, stale && s.staleDim]}>
         <View style={s.colRelative}>{leftPanel}</View>
         <View style={s.colVerdict}>
           <VerdictPanel
@@ -195,6 +188,10 @@ export function DashView({
             <FuelErsPanel fuelErs={data.fuelErs} compact={compact} />
           ) : null}
         </View>
+        <AlertSideLines
+          alerts={data.alerts}
+          safetyCarActive={data.safetyCarActive}
+        />
       </View>
       {bannerLane}
       {promptStrip}
@@ -349,15 +346,10 @@ const s = StyleSheet.create({
     flex: 1,
     flexDirection: "row",
     gap: spacing.md,
+    position: "relative",
   },
   mainCompact: {
     gap: spacing.sm,
-  },
-  safetyCarFrame: {
-    borderWidth: 1.5,
-    borderColor: palette.warn,
-    borderRadius: radii.lg,
-    padding: spacing.xs,
   },
   staleDim: {
     // 0.55 still read as live-bright on device; stale must look stale
@@ -387,6 +379,7 @@ const s = StyleSheet.create({
   portraitContent: {
     gap: spacing.md,
     paddingBottom: spacing.xs,
+    position: "relative",
   },
   portraitVerdict: {
     minHeight: 340,

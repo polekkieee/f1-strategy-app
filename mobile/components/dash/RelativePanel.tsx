@@ -58,7 +58,12 @@ export function RelativePanelView({
       {!ahead.empty && <RivalRow row={ahead} compact={compact} />}
 
       <View style={[s.youRow, compact && s.youRowCompact]}>
-        <Text style={[s.youPos, compact && s.youPosCompact]}>
+        <Text
+          style={[s.youPos, compact && s.youPosCompact]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.7}
+        >
           {you.positionText}
         </Text>
         <View style={s.rivalTyre}>
@@ -147,6 +152,8 @@ const s = StyleSheet.create({
     paddingVertical: spacing.xs,
   },
   youPos: {
+    flexShrink: 1,
+    minWidth: 0,
     color: palette.text,
     ...typeScale.position,
     lineHeight: 58,
