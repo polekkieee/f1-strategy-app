@@ -431,6 +431,10 @@ function handleCarStatus(state, carStatusData) {
   state.visualTyreCompound = visualCompound;
   state.tireAgeLaps = myStatus.m_tyresAgeLaps;
   state.ersStorage = myStatus.m_ersStoreEnergy;
+  state.ersDeployMode =
+    typeof myStatus.m_ersDeployMode === "number"
+      ? myStatus.m_ersDeployMode
+      : null;
   state.fuelRemainingLaps = myStatus.m_fuelRemainingLaps;
 }
 

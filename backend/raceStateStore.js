@@ -60,6 +60,7 @@ export function createInitialState() {
     tyreInnerTempRR: 0,
     tireAgeLaps: 0,
     ersStorage: 0,
+    ersDeployMode: null, // 0 none, 1 medium, 2 hotlap, 3 overtake
     fuelRemainingLaps: 0,
     carDamage: [],
     playerPenalties: [],

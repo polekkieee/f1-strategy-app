@@ -75,6 +75,7 @@ function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
     tyreInnerTempRR: 89,
     tireAgeLaps: 14,
     ersStorage: 2_000_000,
+    ersDeployMode: 1,
     fuelRemainingLaps: 0.8,
     carDamage: [],
     playerPenalties: [],
@@ -166,10 +167,13 @@ describe("Dash layout (single primary HUD, ADR-0004)", () => {
       "CARC",
       "Spa",
       "NO RAIN FCST",
-      "50%",
     ]) {
       assert.ok(!texts.includes(gone), `dash must not show ${gone}`);
     }
+    // ERS lane always carries useful info (label + percentage), so the
+    // space under the fuel gauge is never a dead empty strip
+    assert.ok(texts.includes("ERS"), "dash must show ERS label");
+    assert.ok(texts.includes("50%"), "dash must show ERS percentage");
     assert.ok(!texts.includes("POST-RACE SUMMARY"));
   });
 

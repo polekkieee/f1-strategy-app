@@ -275,6 +275,7 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
       tyreInnerTempRR: s.tyreInnerTempRR,
       tireAgeLaps: s.tireAgeLaps,
       ersStorage: s.ersStorage,
+      ersDeployMode: s.ersDeployMode,
       fuelRemainingLaps: s.fuelRemainingLaps,
       carDamage: s.carDamage,
       playerPenalties: s.playerPenalties,

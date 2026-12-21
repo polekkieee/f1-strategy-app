@@ -308,6 +308,7 @@ describe("processPacket - Dynamic Player Car Index & Rival Interval Resolution (
           m_visualTyreCompound: 16, // Soft
           m_tyresAgeLaps: 5,
           m_ersStoreEnergy: 2500000,
+          m_ersDeployMode: 3,
           m_fuelRemainingLaps: 2.4,
         },
         19: {
@@ -375,6 +376,7 @@ describe("processPacket - Dynamic Player Car Index & Rival Interval Resolution (
     assert.equal(raceStore.state.visualTyreCompound, "Soft");
     assert.equal(raceStore.state.tireAgeLaps, 5);
     assert.equal(raceStore.state.ersStorage, 2500000);
+    assert.equal(raceStore.state.ersDeployMode, 3);
     assert.equal(raceStore.state.fuelRemainingLaps, 2.4);
     assert.equal(raceStore.state.carAheadActualTyreCompound, "C2");
     assert.equal(raceStore.state.carAheadVisualTyreCompound, "Medium");

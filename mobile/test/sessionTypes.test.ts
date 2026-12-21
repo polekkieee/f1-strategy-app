@@ -78,6 +78,7 @@ function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
     tyreInnerTempRR: 90,
     tireAgeLaps: 3,
     ersStorage: 2_000_000,
+    ersDeployMode: 1,
     fuelRemainingLaps: 0.5,
     carDamage: [],
     playerPenalties: [],

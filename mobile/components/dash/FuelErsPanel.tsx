@@ -16,14 +16,16 @@ export interface FuelErsPanelViewProps {
   compact?: boolean;
 }
 
-/** ERS percentage only earns text when it is low enough to act on. */
+/** Below this the ERS percentage turns amber: low enough to act on. */
 const ERS_LOW_PERCENT = 25;
 
 /**
  * Right zone (bottom), radicaal rustig: fuel margin as one big number
  * on its gauge (markers, no scale labels, no status badge — colour and
- * sign carry it). ERS is a thin bar under fuel; its percentage only
- * appears when low.
+ * sign carry it). Under it a fixed-height ERS lane that always carries
+ * useful info — label, deploy mode, bar and percentage — so the panel
+ * never shows a dead empty strip and never shifts layout while racing,
+ * whatever the ERS value (or absence of data) is.
  */
 export function FuelErsPanelView({
   fuelErs,
@@ -37,60 +39,75 @@ export function FuelErsPanelView({
 
   return (
     <PanelView compact={compact}>
-      <View
-        accessibilityLabel={
-          fuelErs.fuelStatus
-            ? `Fuel margin ${fuelErs.fuelText}, ${fuelErs.fuelStatusLabel.toLowerCase()}`
-            : "Fuel margin, no data"
-        }
-      >
-        <Text
-          style={[
-            s.fuelValue,
-            compact && s.fuelValueCompact,
-            { color: fuelColor },
-          ]}
-          numberOfLines={1}
+      <View style={s.content}>
+        <View
+          accessibilityLabel={
+            fuelErs.fuelStatus
+              ? `Fuel margin ${fuelErs.fuelText}, ${fuelErs.fuelStatusLabel.toLowerCase()}`
+              : "Fuel margin, no data"
+          }
         >
-          {fuelErs.fuelText}
-        </Text>
-
-        <View style={s.track}>
-          <View style={[s.marker, { left: "50%" }]} />
-          <View style={[s.marker, s.markerDim, { left: "62.5%" }]} />
-          <View
+          <Text
             style={[
-              s.cursor,
-              {
-                left: `${fuelErs.fuelCursorPercent}%`,
-                backgroundColor: fuelColor,
-                opacity: fuelErs.fuelStatus ? 1 : 0.35,
-              },
+              s.fuelValue,
+              compact && s.fuelValueCompact,
+              { color: fuelColor },
             ]}
-          />
-        </View>
-      </View>
+            numberOfLines={1}
+          >
+            {fuelErs.fuelText}
+          </Text>
 
-      <View
-        style={[s.ersRow, compact && s.ersRowCompact]}
-        accessibilityLabel={
-          fuelErs.ersPercent === null
-            ? "ERS, no data"
-            : `ERS ${fuelErs.ersText}`
-        }
-      >
-        <View style={[s.track, s.ersTrack]}>
-          <View
-            style={[
-              s.ersFill,
-              {
-                width: `${fuelErs.ersPercent ?? 0}%`,
-                backgroundColor: ersLow ? palette.warn : palette.accent,
-              },
-            ]}
-          />
+          <View style={s.track}>
+            <View style={[s.marker, { left: "50%" }]} />
+            <View style={[s.marker, s.markerDim, { left: "62.5%" }]} />
+            <View
+              style={[
+                s.cursor,
+                {
+                  left: `${fuelErs.fuelCursorPercent}%`,
+                  backgroundColor: fuelColor,
+                  opacity: fuelErs.fuelStatus ? 1 : 0.35,
+                },
+              ]}
+            />
+          </View>
         </View>
-        {ersLow ? <Text style={s.ersLow}>{fuelErs.ersText}</Text> : null}
+
+        <View
+          style={s.ersBlock}
+          accessibilityLabel={
+            fuelErs.ersPercent === null
+              ? "ERS, no data"
+              : `ERS ${fuelErs.ersText}, deploy mode ${fuelErs.ersModeText.toLowerCase()}`
+          }
+        >
+          <View style={s.ersHeader}>
+            <Text style={s.ersLabel}>ERS</Text>
+            <Text style={s.ersMode} numberOfLines={1}>
+              {fuelErs.ersModeText}
+            </Text>
+          </View>
+          <View style={s.ersRow}>
+            <View style={[s.track, s.ersTrack]}>
+              <View
+                style={[
+                  s.ersFill,
+                  {
+                    width: `${fuelErs.ersPercent ?? 0}%`,
+                    backgroundColor: ersLow ? palette.warn : palette.accent,
+                  },
+                ]}
+              />
+            </View>
+            <Text
+              style={[s.ersPercent, ersLow && s.ersPercentLow]}
+              numberOfLines={1}
+            >
+              {fuelErs.ersText}
+            </Text>
+          </View>
+        </View>
       </View>
     </PanelView>
   );
@@ -99,6 +116,10 @@ export function FuelErsPanelView({
 export const FuelErsPanel = memo(FuelErsPanelView);
 
 const s = StyleSheet.create({
+  content: {
+    flex: 1,
+    justifyContent: "space-between",
+  },
   fuelValue: {
     ...typeScale.primary,
     ...tabularNums,
@@ -133,18 +154,38 @@ const s = StyleSheet.create({
     marginLeft: -3,
     borderRadius: radii.sm,
   },
+  // Fixed-height lane: identical whether ERS is full, low or missing,
+  // so nothing in the dash ever shifts while racing.
+  ersBlock: {
+    height: 44,
+    justifyContent: "space-between",
+    marginTop: spacing.sm,
+  },
+  ersHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    height: 16,
+  },
+  ersLabel: {
+    ...typeScale.label,
+    color: palette.muted,
+  },
+  ersMode: {
+    ...typeScale.label,
+    color: palette.text,
+    minWidth: 72,
+    textAlign: "right",
+  },
   ersRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
-    marginTop: spacing.md,
-  },
-  ersRowCompact: {
-    marginTop: spacing.sm,
+    height: 20,
   },
   ersTrack: {
     flex: 1,
-    height: 6,
+    height: 10,
     marginTop: 0,
   },
   ersFill: {
@@ -154,10 +195,15 @@ const s = StyleSheet.create({
     bottom: 0,
     borderRadius: radii.sm,
   },
-  ersLow: {
-    color: palette.warn,
-    fontSize: 14,
+  ersPercent: {
+    color: palette.text,
+    fontSize: 16,
     fontWeight: "900",
+    minWidth: 48,
+    textAlign: "right",
     ...tabularNums,
+  },
+  ersPercentLow: {
+    color: palette.warn,
   },
 });

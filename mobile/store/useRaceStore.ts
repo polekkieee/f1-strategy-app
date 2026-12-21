@@ -116,6 +116,7 @@ export interface RaceState {
   tyreInnerTempRR: number;
   tireAgeLaps: number;
   ersStorage: number;
+  ersDeployMode: number | null;
   fuelRemainingLaps: number;
   carDamage: string[];
   playerPenalties: string[];
@@ -198,6 +199,7 @@ const initialState: RaceState = {
   tyreInnerTempRR: 0,
   tireAgeLaps: 0,
   ersStorage: 0,
+  ersDeployMode: null,
   fuelRemainingLaps: 0,
   carDamage: [],
   playerPenalties: [],

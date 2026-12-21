@@ -477,7 +477,16 @@ export interface FuelErs {
   fuelCursorPercent: number;
   ersPercent: number | null;
   ersText: string;
+  /** deploy mode label (NONE/MEDIUM/HOTLAP/OVERTAKE), — when unknown */
+  ersModeText: string;
 }
+
+const ERS_DEPLOY_MODES: Record<number, string> = {
+  0: "NONE",
+  1: "MEDIUM",
+  2: "HOTLAP",
+  3: "OVERTAKE",
+};
 
 const FUEL_STATUS_LABELS: Record<FuelStatus, string> = {
   deficit: "DEFICIT",
@@ -490,7 +499,8 @@ export const ERS_MAX_JOULES = 4_000_000;
 export function buildFuelErs(
   fuelRemainingLaps: number,
   ersStorage: number,
-  hasData: boolean
+  hasData: boolean,
+  ersDeployMode?: number | null
 ): FuelErs {
   const fuelOk = hasData && Number.isFinite(fuelRemainingLaps);
   const status = fuelOk ? getFuelStatus(fuelRemainingLaps) : null;
@@ -505,6 +515,10 @@ export function buildFuelErs(
     fuelCursorPercent: ((clamped + 2) / 4) * 100,
     ersPercent,
     ersText: ersPercent === null ? "—" : `${ersPercent.toFixed(0)}%`,
+    ersModeText:
+      hasData && ersDeployMode != null
+        ? (ERS_DEPLOY_MODES[ersDeployMode] ?? "—")
+        : "—",
   };
 }
 
@@ -1009,7 +1023,12 @@ export function buildDashData(
     ),
     relative: buildRelative(race, hasData),
     tyres: buildTyres(race, showActualCompound, hasData),
-    fuelErs: buildFuelErs(race.fuelRemainingLaps, race.ersStorage, hasData),
+    fuelErs: buildFuelErs(
+      race.fuelRemainingLaps,
+      race.ersStorage,
+      hasData,
+      race.ersDeployMode
+    ),
     alerts: hasData ? buildAlerts(race) : [],
   };
   // Stale must reach the verdict, not just the pill: a plan computed
