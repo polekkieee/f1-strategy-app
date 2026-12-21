@@ -127,6 +127,9 @@ function summarize(state) {
     rainSoon: rainSoon(state),
     insideCut: cut ? cut.insideCut : null,
     sessionStatus: state.sessionStatus ?? "",
+    // Older/hand-built states without a phase: lap >= 1 means racing.
+    racePhase:
+      state.racePhase ?? ((state.currentLap ?? 0) >= 1 ? "racing" : ""),
   };
 }
 
@@ -141,7 +144,9 @@ export function detectTriggerEdges(prev, next) {
     const stable =
       next.trackName &&
       next.sessionStatus !== "completed" &&
-      (next.currentLap >= 1 || next.sessionTimeLeft > 0);
+      (next.family === "race"
+        ? next.racePhase === "racing"
+        : next.currentLap >= 1 || next.sessionTimeLeft > 0);
     return stable && ["race", "qualifying"].includes(next.family)
       ? [{ key: "sessionStart", reason: "Session start" }]
       : [];
@@ -258,7 +263,9 @@ export function createTriggerEngine({
       const stableStart =
         next.trackName &&
         next.sessionStatus !== "completed" &&
-        (next.currentLap >= 1 || next.sessionTimeLeft > 0) &&
+        (next.family === "race"
+          ? next.racePhase === "racing"
+          : next.currentLap >= 1 || next.sessionTimeLeft > 0) &&
         ["race", "qualifying"].includes(next.family);
       if (
         stableStart &&
@@ -270,6 +277,9 @@ export function createTriggerEngine({
       prev = next;
 
       if (!["race", "quali"].includes(next.aiMode)) return null;
+      // No race triggers on the grid / formation lap / lights: the
+      // opening advice belongs at lights out, not before it.
+      if (next.family === "race" && next.racePhase !== "racing") return null;
       if (next.sessionStatus === "completed") return null;
       if (now - lastTelemetryAt > STALE_AFTER_MS) return null;
       if (manualBusy) return null;

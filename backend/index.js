@@ -3,6 +3,7 @@ import http from "http";
 import {
   start as startTelemetry,
   stop as stopTelemetry,
+  getTelemetryDiagnostics,
 } from "./telemetryService.js";
 import { initializeWebSocket, broadcast } from "./websocketServer.js";
 import {
@@ -29,6 +30,15 @@ app.get("/health", (req, res) => {
     status: "ok",
     timestamp: new Date().toISOString(),
     aiProvider: resolveAiProvider(),
+    // Grid/menu diagnosis: which packet types actually arrive, and
+    // when the last Session/LapData packet landed. Open /health while
+    // sitting on the grid to see whether the game is sending at all.
+    telemetry: {
+      ...getTelemetryDiagnostics(),
+      racePhase: raceStore.state.racePhase,
+      sessionFamily: raceStore.state.sessionProfile?.family ?? "unknown",
+      handledPacketCount: raceStore.state.packetCount,
+    },
   });
 });
 
@@ -92,7 +102,13 @@ app.post("/api/generate-strategy", async (req, res) => {
       .json({ error: "Strategy AI is already working.", retryAfterMs: 3000 });
   }
   // Do not burn an AI call (or the cooldown) before any session data exists.
-  if (!raceStore.state.trackName || raceStore.state.currentLap < 1) {
+  const preStart = ["grid", "formation", "lights"].includes(
+    raceStore.state.racePhase
+  );
+  if (
+    !raceStore.state.trackName ||
+    (raceStore.state.currentLap < 1 && !preStart)
+  ) {
     return res.status(409).json({
       error:
         "No active session telemetry yet. Start a session in the game first.",

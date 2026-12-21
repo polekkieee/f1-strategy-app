@@ -140,7 +140,7 @@ export function BannerLaneView({
             style={[s.text, s.radioText]}
             numberOfLines={portrait ? 2 : 1}
             adjustsFontSizeToFit
-            minimumFontScale={0.8}
+            minimumFontScale={0.9}
           >
             {radio}
           </Text>
@@ -152,7 +152,65 @@ export function BannerLaneView({
 
 export const BannerLane = memo(BannerLaneView);
 
+/**
+ * Universal alert indication: ONLY vertical lines at the sides, in the
+ * top alert's tone colour (penalty red, SC/VSC/rain amber, quali clock
+ * red, pitting teal). No full frame around the dash: a border + padding
+ * shrank the content box, cramped the panels and clipped the position
+ * text ("P12" read as "D12" under the safety-car frame). The lines are
+ * an absolute overlay in the gutter beside the main area (negative
+ * offsets into the root padding, inside the safe area), pointerEvents
+ * none, so panel layout is byte-identical with and without an alert.
+ */
+export function alertSideLineColor(
+  alerts: DashAlert[],
+  safetyCarActive = false
+): string | null {
+  if (alerts.length > 0) return TONES[alerts[0].tone].border;
+  return safetyCarActive ? palette.warn : null;
+}
+
+export function AlertSideLines({
+  alerts,
+  safetyCarActive = false,
+}: {
+  alerts: DashAlert[];
+  safetyCarActive?: boolean;
+}) {
+  const color = alertSideLineColor(alerts, safetyCarActive);
+  if (!color) return null;
+  return (
+    <View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={s.sideLineGutter}
+    >
+      <View style={[s.sideLine, s.sideLineLeft, { backgroundColor: color }]} />
+      <View style={[s.sideLine, s.sideLineRight, { backgroundColor: color }]} />
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
+  sideLine: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    width: 4,
+    borderRadius: 2,
+    zIndex: 5,
+  },
+  sideLineGutter: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: -8,
+    right: -8,
+    zIndex: 5,
+  },
+  sideLineLeft: { left: 0 },
+  sideLineRight: { right: 0 },
   lane: {
     // fixed height from bannerLaneHeight() at render time; always
     // reserved so the CTA position never depends on banner state
@@ -162,7 +220,9 @@ const s = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
-    borderWidth: 1.5,
+    // vertical lines only: no horizontal alert border eating height
+    borderLeftWidth: 3,
+    borderRightWidth: 3,
     borderRadius: radii.md,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
@@ -193,8 +253,8 @@ const s = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     color: palette.text,
-    fontSize: 14,
-    lineHeight: 17,
+    fontSize: 17,
+    lineHeight: 20,
     fontWeight: "900",
     letterSpacing: 0.8,
     ...tabularNums,

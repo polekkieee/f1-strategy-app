@@ -87,6 +87,8 @@ export function CompoundChipView({
 const s = StyleSheet.create({
   panel: {
     flex: 1,
+    minHeight: 0,
+    overflow: "hidden",
     backgroundColor: palette.panel,
     borderWidth: 1,
     borderColor: palette.border,

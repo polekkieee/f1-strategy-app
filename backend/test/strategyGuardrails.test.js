@@ -216,7 +216,9 @@ test("wet tyre for rain after the finish is rejected", () => {
     state
   );
   assert.ok(violations.includes("wet-tyre-without-rain-before-finish"));
-  assert.equal(plan.lapToBox, 0);
+  // Fallback is not "no more stops": the mandatory stop is still owed.
+  assert.ok(plan.lapToBox > 28);
+  assert.notEqual(plan.newTires, "Inter");
 });
 
 test("compound not in available sets is rejected", () => {
@@ -230,7 +232,8 @@ test("compound not in available sets is rejected", () => {
     baseState
   );
   assert.ok(violations.includes("compound-not-available"));
-  assert.equal(plan.lapToBox, 0);
+  assert.ok(plan.lapToBox > 10);
+  assert.equal(plan.newTires, "Hard");
 });
 
 test("planned future stop on fresh tyres stays allowed in a long race", () => {
@@ -491,4 +494,71 @@ test("quali: invalid lap -> PUSH rejected, ABORT_RUN fallback", () => {
     invalid
   );
   assert.equal(stayed.advice.action, "ABORT_RUN");
+});
+
+test("regression: lap 1/18 fresh hards, model says no stops -> mandatory stop planned", () => {
+  // Rig screenshot 2026-12-20: NO MORE STOPS in a GP race with no stop
+  // made and one compound used. A compound-change stop is still owed.
+  const state = {
+    ...baseState,
+    currentLap: 1,
+    totalLaps: 18,
+    visualTyreCompound: "Hard",
+    tireAgeLaps: 0,
+    tireWearLF: 0,
+    tireWearRF: 0,
+    tireWearLR: 0,
+    tireWearRR: 0,
+    pitStopWindowIdealLap: 10,
+    availableTires: [
+      {
+        visualCompound: "Medium",
+        actualCompound: "C3",
+        wear: 0,
+        usableLife: 20,
+      },
+    ],
+  };
+  const { plan, violations, context } = validateRacePlan(
+    {
+      lapToBox: 0,
+      newTires: "Hard",
+      explanation: "no stop needed",
+      confidence: "high",
+    },
+    state
+  );
+  assert.equal(context.mandatoryStopPending, true);
+  assert.ok(violations.includes("no-stop-but-mandatory-stop-pending"));
+  assert.equal(plan.lapToBox, 10);
+  assert.equal(plan.newTires, "Medium");
+  // After a stop, no-more-stops is legitimate again.
+  const done = validateRacePlan(
+    {
+      lapToBox: 0,
+      newTires: "Medium",
+      explanation: "done",
+      confidence: "high",
+    },
+    { ...state, numPitStopsTaken: 1, currentLap: 12 }
+  );
+  assert.deepEqual(done.violations, []);
+  assert.equal(done.plan.lapToBox, 0);
+});
+
+test("damage + no-stop plan gets a consistent explanation", () => {
+  const { plan } = validateRacePlan(
+    {
+      lapToBox: 0,
+      newTires: "Medium",
+      explanation: "no stop needed",
+      confidence: "high",
+    },
+    {
+      ...baseState,
+      numPitStopsTaken: 1,
+      carDamage: ["Front Right Wing: 25"],
+    }
+  );
+  assert.match(plan.explanation, /damage noted/);
 });

@@ -60,6 +60,7 @@ export function createInitialState() {
     tyreInnerTempRR: 0,
     tireAgeLaps: 0,
     ersStorage: 0,
+    ersDeployMode: null, // 0 none, 1 medium, 2 hotlap, 3 overtake
     fuelRemainingLaps: 0,
     carDamage: [],
     playerPenalties: [],
@@ -70,6 +71,20 @@ export function createInitialState() {
     fieldCars: [],
     rejoinProjection: null,
     gamePitStopRejoinPosition: 0, // game's own prediction, 0 = unknown
+    // Pre-start phase (racePhase.js): waiting/grid/formation/lights/
+    // racing/completed, or "none" outside race sessions.
+    racePhase: "waiting",
+    gridPosition: 0, // m_gridPosition, 0 = unknown
+    resultStatus: -1, // m_resultStatus: 1 inactive (grid), 2 active
+    safetyCarStatusCode: -1, // m_safetyCarStatus: 3 = formation lap
+    startLights: 0, // STLG event: number of red lights showing
+    lightsOut: false, // LGOT event received
+    trackTemperature: null, // m_trackTemperature, degrees C
+    airTemperature: null, // m_airTemperature, degrees C
+    // Handled-packet counter: proves the game is sending even when the
+    // session clock is frozen pre-start (timestamp stays 0).
+    packetCount: 0,
+    gamePaused: false, // Session m_gamePaused (network only, spec p.4)
   };
 }
 

@@ -217,7 +217,7 @@ function describeScenario(scenario) {
       ? "Box now"
       : `Box in ${scenario.lapsFromNow} lap${scenario.lapsFromNow > 1 ? "s" : ""}`;
   const ahead = scenario.ahead
-    ? `behind P${scenario.ahead.position} (${scenario.ahead.compound}${
+    ? `behind P${scenario.rejoinPosition - 1} (${scenario.ahead.compound}${
         scenario.ahead.tyreAgeLaps !== null
           ? `, ${scenario.ahead.tyreAgeLaps} laps old`
           : ""

@@ -41,11 +41,12 @@ const race: HudVariantRaceInput = {
   availableTires: [],
   bestLapTime: 107,
   rejoinProjection: null,
+  totalLaps: 44,
+  numPitStopsTaken: 1,
 };
 
 describe("buildPromptMessage", () => {
   it("answers from real data and admits missing projections", () => {
-    assert.match(buildPromptMessage("REJOIN", race, null, true), /P3/);
     assert.match(
       buildPromptMessage("REJOIN", race, null, true),
       /No rejoin projection/
@@ -59,7 +60,7 @@ describe("buildPromptMessage", () => {
   it("box prompt follows the AI plan, or says there is none", () => {
     assert.match(
       buildPromptMessage("BOX_THIS_LAP", race, null, true),
-      /No strategy plan yet/
+      /No plan yet/
     );
     assert.match(
       buildPromptMessage(
@@ -75,7 +76,7 @@ describe("buildPromptMessage", () => {
         },
         true
       ),
-      /box lap 18 for Inter/
+      /Box lap 18, Inter/
     );
     assert.match(
       buildPromptMessage(
@@ -135,26 +136,24 @@ describe("buildPromptMessage", () => {
       },
     };
     const rejoin = buildPromptMessage("REJOIN", withProjection, null, true);
-    assert.match(
-      rejoin,
-      /Box now: rejoin P6, a train of 3 behind P5 on Hard \(18 laps old\)/
-    );
-    assert.match(rejoin, /in 2 laps: rejoin P5, clean air/);
-    assert.match(rejoin, /Undercut window open/);
+    assert.match(rejoin, /Box now: P6, train of 3/);
+    assert.match(rejoin, /Wait 2 laps: P5, clean air/);
+    assert.match(rejoin, /Undercut open/);
     const crossover = buildPromptMessage(
       "CROSSOVER",
       withProjection,
       null,
       true
     );
-    assert.match(crossover, /40% rain expected in 10 min/);
-    assert.match(crossover, /Box now: rejoin P6/);
+    // 40% rain is not a crossover: no rejoin story in the answer.
+    assert.match(crossover, /40% rain in 10 min\. Stay out/);
+    assert.ok(!/rejoin/i.test(crossover));
   });
 
   it("crossover and tyre prompts use forecast and rear wear", () => {
     assert.match(
       buildPromptMessage("CROSSOVER", race, null, true),
-      /40% rain expected in 10 min/
+      /40% rain in 10 min/
     );
     assert.match(
       buildPromptMessage(
@@ -163,11 +162,36 @@ describe("buildPromptMessage", () => {
         null,
         true
       ),
-      /No rain in the forecast/
+      /No rain forecast/
     );
     assert.match(
       buildPromptMessage("TYRE_STATUS", race, null, true),
-      /Medium 14 laps old\. Rear wear 33%/
+      /Medium, 14 laps\. Rear wear 33%/
     );
+  });
+
+  it("answers stay glanceable: max ~12 words, early rejoin refused", () => {
+    const keys = [
+      "BOX_THIS_LAP",
+      "CROSSOVER",
+      "REJOIN",
+      "OUT_NOW",
+      "TRAFFIC",
+      "TYRES_LEFT",
+      "WEATHER",
+      "TYRE_STATUS",
+    ] as const;
+    for (const key of keys) {
+      const msg = buildPromptMessage(key, race, null, true);
+      const words = msg.replace(/[📻"]/g, "").trim().split(/\s+/).length;
+      assert.ok(words <= 12, `${key}: ${words} words: ${msg}`);
+    }
+    const early = buildPromptMessage(
+      "REJOIN",
+      { ...race, currentLap: 1, tireAgeLaps: 0 },
+      null,
+      true
+    );
+    assert.match(early, /Too early to box/);
   });
 });

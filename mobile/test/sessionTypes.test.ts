@@ -78,6 +78,7 @@ function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
     tyreInnerTempRR: 90,
     tireAgeLaps: 3,
     ersStorage: 2_000_000,
+    ersDeployMode: 1,
     fuelRemainingLaps: 0.5,
     carDamage: [],
     playerPenalties: [],
@@ -85,6 +86,16 @@ function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
     availableTires: [],
     rejoinProjection: null,
     gamePitStopRejoinPosition: 0,
+    racePhase: "racing",
+    gridPosition: 3,
+    resultStatus: 2,
+    safetyCarStatusCode: 0,
+    startLights: 0,
+    lightsOut: true,
+    trackTemperature: 32,
+    airTemperature: 25,
+    packetCount: 10,
+    gamePaused: false,
     isConnected: true,
     lastUpdateMs: NOW,
     ...overrides,
@@ -194,6 +205,7 @@ describe("dash per session family", () => {
       NOW
     );
     assert.equal(unknown.verdict.headline, "NO SESSION");
+    assert.match(unknown.verdict.explanation ?? "", /formation lap/);
     assert.deepEqual(unknown.prompts, []);
   });
 
@@ -209,7 +221,7 @@ describe("dash per session family", () => {
     });
     assert.match(
       buildPromptMessage("TRAFFIC", input, null, true),
-      /Track is clear/
+      /track clear/
     );
     assert.match(
       buildPromptMessage("TYRES_LEFT", input, null, true),
@@ -256,7 +268,7 @@ describe("dash per session family", () => {
       explanation: "cut is safe",
       confidence: "high",
     });
-    assert.match(stale, /already out — flying lap/);
+    assert.match(stale, /Already out, flying lap/);
     assert.ok(!/STAY IN/.test(stale));
 
     const invalid = buildPromptMessage(
@@ -347,5 +359,71 @@ describe("AI trigger settings + advice invalidation", () => {
     assert.equal(useStrategyStore.getState().plan?.lapToBox, 14);
     store.clearForSession("uid-2", "qualifying");
     assert.equal(useStrategyStore.getState().plan, null);
+  });
+});
+
+describe("pre-start dash (grid / formation / lights)", () => {
+  it("grid shows slot, tyre window and conditions, generate available", () => {
+    const data = buildDashData(
+      race({
+        racePhase: "grid",
+        gridPosition: 7,
+        playerPosition: 7,
+        currentLap: 0,
+        lightsOut: false,
+        tyreInnerTempLF: 80,
+      }),
+      strategy,
+      false,
+      NOW
+    );
+    assert.equal(data.verdict.headline, "GRID P7");
+    assert.match(data.verdict.explanation ?? "", /Tyres 3\/4 in window/);
+    assert.match(data.verdict.explanation ?? "", /Track 32°C/);
+    assert.equal(data.verdict.showGenerate, true);
+    assert.equal(data.lapText, "ON THE GRID");
+  });
+
+  it("formation lap and lights get their own calm states", () => {
+    const formation = buildDashData(
+      race({ racePhase: "formation", currentLap: 0, lightsOut: false }),
+      strategy,
+      false,
+      NOW
+    );
+    assert.equal(formation.verdict.headline, "FORMATION LAP");
+    assert.equal(formation.lapText, "FORMATION LAP");
+    const lights = buildDashData(
+      race({
+        racePhase: "lights",
+        startLights: 4,
+        currentLap: 0,
+        lightsOut: false,
+      }),
+      strategy,
+      false,
+      NOW
+    );
+    assert.equal(lights.verdict.headline, "LIGHTS 4/5");
+    assert.equal(lights.verdict.urgent, true);
+  });
+
+  it("an existing plan wins over the pre-start headline", () => {
+    const data = buildDashData(
+      race({ racePhase: "grid", currentLap: 0, lightsOut: false }),
+      {
+        ...strategy,
+        plan: {
+          lapToBox: 14,
+          newTires: "Hard",
+          explanation: "one stop",
+          confidence: "high",
+          generatedAtLap: 0,
+        } as StrategyInput["plan"],
+      },
+      false,
+      NOW
+    );
+    assert.equal(data.verdict.headline, "BOX LAP 14");
   });
 });

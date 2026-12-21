@@ -165,6 +165,20 @@ export function deriveRaceContext(state, config = STRATEGY_GUARDRAIL_CONFIG) {
     tyresFresh,
     paceDropSecondsPerLap,
     availableCompounds,
+    stopsMade: Number.isFinite(s.numPitStopsTaken) ? s.numPitStopsTaken : null,
+    // Standard (non-sprint) dry race, no stop made yet: a stop with a
+    // compound change is still owed. "No more stops" is then simply
+    // wrong (rig screenshot 2026-12-20: lap 1/18, fresh hards, plan said
+    // NO MORE STOPS). Wet races are exempt from the compound rule.
+    mandatoryStopPending:
+      totalLaps !== null &&
+      totalLaps > config.sprintMaxTotalLaps &&
+      (s.numPitStopsTaken ?? 0) === 0 &&
+      !wetNow,
+    currentCompound: SLICK_COMPOUNDS.has(s.visualTyreCompound)
+      ? s.visualTyreCompound
+      : null,
+    pitWindowIdealLap: finiteOrNull(s.pitStopWindowIdealLap),
     hasDamage: (s.carDamage ?? []).length > 0,
     safetyCarActive,
     assumedPitLossSeconds: config.assumedPitLossSeconds,
@@ -182,6 +196,41 @@ function stayOutFallback(state, explanation) {
 }
 
 /**
+ * Deterministic plan when a mandatory stop is still owed but the model
+ * said "no more stops" (or a rejected plan needs a fallback): stay out
+ * for now, stop at the game's ideal window lap (or mid-race) onto a
+ * different slick compound that is actually available.
+ */
+function mandatoryStopFallback(state, context) {
+  const current = context.currentCompound;
+  const candidates = ["Medium", "Hard", "Soft"].filter(
+    (c) =>
+      c !== current &&
+      (context.availableCompounds.length === 0 ||
+        context.availableCompounds.includes(c))
+  );
+  const newTires = candidates[0] ?? (current === "Hard" ? "Medium" : "Hard");
+  const currentLap = context.currentLap ?? 1;
+  const totalLaps = context.totalLaps ?? currentLap + 10;
+  const ideal = context.pitWindowIdealLap;
+  const lapToBox = Math.min(
+    totalLaps - 1 > currentLap ? totalLaps - 1 : totalLaps,
+    Math.max(
+      currentLap + 2,
+      ideal !== null && ideal > currentLap
+        ? ideal
+        : Math.round((currentLap + totalLaps) / 2)
+    )
+  );
+  return {
+    lapToBox,
+    newTires,
+    explanation: "mandatory stop still to make",
+    confidence: "medium",
+  };
+}
+
+/**
  * Validate an AI race plan against hard rules. Returns the plan to show:
  * the original when it is plausible, otherwise a deterministic stay-out
  * fallback. The rejected plan is never returned for display; violations
@@ -193,7 +242,29 @@ export function validateRacePlan(
   config = STRATEGY_GUARDRAIL_CONFIG
 ) {
   const context = deriveRaceContext(state, config);
-  if (!plan || plan.lapToBox === 0) {
+  if (!plan) {
+    return { plan, violations: [], context };
+  }
+  if (plan.lapToBox === 0) {
+    if (context.mandatoryStopPending) {
+      return {
+        plan: mandatoryStopFallback(state, context),
+        violations: ["no-stop-but-mandatory-stop-pending"],
+        context,
+      };
+    }
+    // Damage + "no stop needed" reads as a contradiction next to a
+    // DAMAGE RECEIVED trigger reason; name the damage in the call.
+    if (
+      context.hasDamage &&
+      /no stop needed/i.test(String(plan.explanation ?? ""))
+    ) {
+      return {
+        plan: { ...plan, explanation: "damage noted, stay out and monitor" },
+        violations: [],
+        context,
+      };
+    }
     return { plan, violations: [], context };
   }
 
@@ -274,12 +345,14 @@ export function validateRacePlan(
     return { plan: corrected, violations, context };
   }
   return {
-    plan: stayOutFallback(
-      state,
-      context.hasDamage
-        ? "stay out, monitor damage"
-        : "stay out, no stop needed"
-    ),
+    plan: context.mandatoryStopPending
+      ? mandatoryStopFallback(state, context)
+      : stayOutFallback(
+          state,
+          context.hasDamage
+            ? "stay out, monitor damage"
+            : "stay out, no stop needed"
+        ),
     violations,
     context,
   };

@@ -75,6 +75,7 @@ function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
     tyreInnerTempRR: 89,
     tireAgeLaps: 14,
     ersStorage: 2_000_000,
+    ersDeployMode: 1,
     fuelRemainingLaps: 0.8,
     carDamage: [],
     playerPenalties: [],
@@ -82,6 +83,16 @@ function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
     availableTires: [],
     rejoinProjection: null,
     gamePitStopRejoinPosition: 0,
+    racePhase: "racing",
+    gridPosition: 3,
+    resultStatus: 2,
+    safetyCarStatusCode: 0,
+    startLights: 0,
+    lightsOut: true,
+    trackTemperature: 32,
+    airTemperature: 25,
+    packetCount: 10,
+    gamePaused: false,
     isConnected: true,
     lastUpdateMs: NOW,
     ...overrides,
@@ -156,10 +167,13 @@ describe("Dash layout (single primary HUD, ADR-0004)", () => {
       "CARC",
       "Spa",
       "NO RAIN FCST",
-      "50%",
     ]) {
       assert.ok(!texts.includes(gone), `dash must not show ${gone}`);
     }
+    // ERS lane always carries useful info (bar + percentage, no label or
+    // deploy-mode text), so the space under the fuel gauge is never dead
+    assert.ok(!texts.includes("ERS"), "dash must not show ERS label");
+    assert.ok(texts.includes("50%"), "dash must show ERS percentage");
     assert.ok(!texts.includes("POST-RACE SUMMARY"));
   });
 
@@ -226,7 +240,7 @@ describe("Dash layout (single primary HUD, ADR-0004)", () => {
     );
   });
 
-  it("dims the main area when stale and frames it amber under safety car", async () => {
+  it("dims the main area when stale; safety car is vertical side lines only", async () => {
     const stale = collectNodes(
       await dashNode({ isConnected: false, lastUpdateMs: NOW - 60_000 })
     );
@@ -237,18 +251,46 @@ describe("Dash layout (single primary HUD, ADR-0004)", () => {
       )
     );
 
-    const sc = collectNodes(
-      await dashNode({ safetyCarStatus: "Full Safety Car" })
-    );
+    const scNode = await dashNode({
+      safetyCarStatus: "Full Safety Car",
+      playerPosition: 12,
+    });
+    const sc = collectNodes(scNode);
+    // Only vertical amber lines at the sides: absolute overlay bars in
+    // the gutter, never a full frame (border + padding) around the dash
+    // that shrinks panels and clipped "P12" to "D12".
+    const sideLines = sc
+      .map((n) => Object.assign({}, ...styleObjects([n])))
+      .filter(
+        (s) =>
+          s.position === "absolute" &&
+          s.backgroundColor === palette.warn &&
+          s.width === 4 &&
+          (s.left === 0 || s.right === 0)
+      );
+    assert.equal(sideLines.length, 2, "two vertical safety-car lines");
     assert.ok(
-      hasStyleProperty(sc, "borderColor", palette.warn),
-      "safety car frames the dash amber"
-    );
-    assert.ok(
-      styleObjects(sc).some(
-        (s) => s.borderWidth !== undefined && Number(s.borderWidth) >= 1.5
+      !styleObjects(sc).some(
+        (s) => s.borderColor === palette.warn && s.padding !== undefined
       ),
-      "safety car frame is high-visibility (>=1.5pt)"
+      "no full amber frame shrinking the content box"
+    );
+    // Position text always fits: one line, shrink-to-fit.
+    const pos = sc.find((n) => n.children === "P12");
+    assert.ok(pos, "P12 rendered");
+    assert.equal(pos.props.numberOfLines, 1);
+    assert.equal(pos.props.adjustsFontSizeToFit, true);
+    // Layout identical with and without the alert: no panel style gains
+    // border/padding when the safety car appears.
+    const plain = collectNodes(await dashNode({ playerPosition: 12 }));
+    const frameStyles = (nodes: any[]) =>
+      styleObjects(nodes).filter(
+        (s) => s.borderWidth !== undefined && Number(s.borderWidth) >= 1.5
+      ).length;
+    assert.equal(
+      frameStyles(sc),
+      frameStyles(plain),
+      "alert adds no frame border to any panel"
     );
   });
 

@@ -19,14 +19,14 @@ import { usePostRaceStore } from "../../store/usePostRaceStore";
 import { useNow } from "../../hooks/useNow";
 import { buildDashData, dashTier, type DashData } from "../../utils/dashData";
 import type { PromptKey } from "../../utils/dashData";
-import { palette, radii, spacing } from "../../ui/theme";
+import { palette, spacing } from "../../ui/theme";
 import { StatusStrip } from "./StatusStrip";
 import { RelativePanel } from "./RelativePanel";
 import { VerdictPanel } from "./VerdictPanel";
 import { TyrePanel } from "./TyrePanel";
 import { FuelErsPanel } from "./FuelErsPanel";
 import { PromptStrip } from "./PromptStrip";
-import { BannerLane } from "./AlertOverlay";
+import { AlertSideLines, BannerLane } from "./AlertOverlay";
 import { QualiPanel, SectorPanel } from "./SessionPanels";
 
 export interface DashViewProps {
@@ -98,17 +98,34 @@ export function DashView({
 
   // Family blocks: race keeps relative/fuel; qualifying swaps in clock+cut
   // and drops fuel; TT/practice swap in sectors; unknown stays honest-empty.
+  // Exception: a pre-start phase with unknown family is a race grid whose
+  // Session packet has not arrived yet — relative, not sectors.
+  const gridState =
+    (data.racePhase === "grid" ||
+      data.racePhase === "formation" ||
+      data.racePhase === "lights") &&
+    (data.family === "race" || data.family === "unknown");
   const leftPanel =
     data.family === "qualifying" ? (
       <QualiPanel quali={data.quali} compact={compact} />
     ) : data.family === "time-trial" || data.family === "practice" ? (
       <SectorPanel sectors={data.sectors} compact={compact} />
-    ) : data.family === "race" ? (
-      <RelativePanel relative={data.relative} compact={compact} />
     ) : (
-      <SectorPanel sectors={data.sectors} compact={compact} />
+      // Race, grid-with-unknown-family, and plain unknown: relative
+      // (honest placeholders when empty), never an empty sector panel
+      // pretending this is TT/practice.
+      <RelativePanel relative={data.relative} compact={compact} />
     );
   const showFuel = data.family === "race" || data.family === "practice";
+  // Compound + age header above the tyres only where the left panel
+  // does not already show them: race/grid/unknown have the relative
+  // panel with compound + age next to the player's position, so there
+  // the header is duplicate and its height goes to the tyre boxes.
+  // Qualifying/TT/practice swap in clock/sectors, so it stays there.
+  const showTyreHeader =
+    data.family === "qualifying" ||
+    data.family === "time-trial" ||
+    data.family === "practice";
 
   if (portrait) {
     return (
@@ -116,11 +133,7 @@ export function DashView({
         {statusStrip}
         <ScrollView
           style={s.portraitScroll}
-          contentContainerStyle={[
-            s.portraitContent,
-            stale && s.staleDim,
-            data.safetyCarActive && s.safetyCarFrame,
-          ]}
+          contentContainerStyle={[s.portraitContent, stale && s.staleDim]}
           showsVerticalScrollIndicator={false}
         >
           <View style={s.portraitVerdict}>
@@ -132,13 +145,17 @@ export function DashView({
           </View>
           <View style={s.portraitBlock}>{leftPanel}</View>
           <View style={s.portraitBlock}>
-            <TyrePanel tyres={data.tyres} />
+            <TyrePanel tyres={data.tyres} showHeader={showTyreHeader} />
           </View>
           {showFuel ? (
             <View style={s.portraitBlock}>
               <FuelErsPanel fuelErs={data.fuelErs} />
             </View>
           ) : null}
+          <AlertSideLines
+            alerts={data.alerts}
+            safetyCarActive={data.safetyCarActive}
+          />
         </ScrollView>
         {bannerLane}
         {promptStrip}
@@ -149,14 +166,7 @@ export function DashView({
   return (
     <View style={[s.root, compact && s.rootCompact, pad]}>
       {statusStrip}
-      <View
-        style={[
-          s.main,
-          compact && s.mainCompact,
-          stale && s.staleDim,
-          data.safetyCarActive && s.safetyCarFrame,
-        ]}
-      >
+      <View style={[s.main, compact && s.mainCompact, stale && s.staleDim]}>
         <View style={s.colRelative}>{leftPanel}</View>
         <View style={s.colVerdict}>
           <VerdictPanel
@@ -168,12 +178,20 @@ export function DashView({
         </View>
         <View style={[s.colCar, compact && s.colCarCompact]}>
           <View style={s.carTyres}>
-            <TyrePanel tyres={data.tyres} compact={compact} />
+            <TyrePanel
+              tyres={data.tyres}
+              compact={compact}
+              showHeader={showTyreHeader}
+            />
           </View>
           {showFuel ? (
             <FuelErsPanel fuelErs={data.fuelErs} compact={compact} />
           ) : null}
         </View>
+        <AlertSideLines
+          alerts={data.alerts}
+          safetyCarActive={data.safetyCarActive}
+        />
       </View>
       {bannerLane}
       {promptStrip}
@@ -254,6 +272,7 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
       tyreInnerTempRR: s.tyreInnerTempRR,
       tireAgeLaps: s.tireAgeLaps,
       ersStorage: s.ersStorage,
+      ersDeployMode: s.ersDeployMode,
       fuelRemainingLaps: s.fuelRemainingLaps,
       carDamage: s.carDamage,
       playerPenalties: s.playerPenalties,
@@ -261,6 +280,16 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
       availableTires: s.availableTires,
       rejoinProjection: s.rejoinProjection,
       gamePitStopRejoinPosition: s.gamePitStopRejoinPosition,
+      racePhase: s.racePhase,
+      gridPosition: s.gridPosition,
+      resultStatus: s.resultStatus,
+      safetyCarStatusCode: s.safetyCarStatusCode,
+      startLights: s.startLights,
+      lightsOut: s.lightsOut,
+      trackTemperature: s.trackTemperature,
+      airTemperature: s.airTemperature,
+      packetCount: s.packetCount,
+      gamePaused: s.gamePaused,
       isConnected: s.isConnected,
       lastUpdateMs: s.lastUpdateMs,
     }))
@@ -317,15 +346,10 @@ const s = StyleSheet.create({
     flex: 1,
     flexDirection: "row",
     gap: spacing.md,
+    position: "relative",
   },
   mainCompact: {
     gap: spacing.sm,
-  },
-  safetyCarFrame: {
-    borderWidth: 1.5,
-    borderColor: palette.warn,
-    borderRadius: radii.lg,
-    padding: spacing.xs,
   },
   staleDim: {
     // 0.55 still read as live-bright on device; stale must look stale
@@ -340,12 +364,14 @@ const s = StyleSheet.create({
   colCar: {
     flex: 1.15,
     gap: spacing.md,
+    minHeight: 0,
   },
   colCarCompact: {
     gap: spacing.sm,
   },
   carTyres: {
     flex: 1.35,
+    minHeight: 0,
   },
   portraitScroll: {
     flex: 1,
@@ -353,6 +379,7 @@ const s = StyleSheet.create({
   portraitContent: {
     gap: spacing.md,
     paddingBottom: spacing.xs,
+    position: "relative",
   },
   portraitVerdict: {
     minHeight: 340,

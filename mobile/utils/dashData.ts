@@ -42,17 +42,29 @@ export interface ConnectionState {
 }
 
 export const STALE_AFTER_MS = 3000;
+/**
+ * Pre-start the game sends packets in bursts (strategy menu, pausing)
+ * with multi-second silences between them, and nothing on a stationary
+ * grid changes anyway. A 3s threshold flickers LIVE/STALE there, so
+ * pre-start gets a long grace; racing keeps the fast honest stale.
+ */
+export const PRESTART_STALE_AFTER_MS = 30000;
 
 export function buildConnection(
   isConnected: boolean,
   lastUpdateMs: number,
-  now: number
+  now: number,
+  opts: { preStart?: boolean; gamePaused?: boolean } = {}
 ): ConnectionState {
   const hasData = lastUpdateMs > 0;
   const ageSeconds = hasData
     ? Math.max(0, Math.floor((now - lastUpdateMs) / 1000))
     : null;
-  const stale = !isConnected || !hasData || now - lastUpdateMs > STALE_AFTER_MS;
+  const threshold = opts.preStart ? PRESTART_STALE_AFTER_MS : STALE_AFTER_MS;
+  const stale =
+    !isConnected ||
+    !hasData ||
+    (!opts.gamePaused && now - lastUpdateMs > threshold);
   if (!isConnected) {
     return {
       kind: "disconnected",
@@ -80,7 +92,13 @@ export function buildConnection(
       ageSeconds,
     };
   }
-  return { kind: "live", label: "LIVE", hasData, stale, ageSeconds };
+  return {
+    kind: "live",
+    label: opts.gamePaused ? "PAUSED" : "LIVE",
+    hasData,
+    stale,
+    ageSeconds,
+  };
 }
 
 export type VerdictState = "none" | "stay" | "box" | "urgent" | "outdated";
@@ -225,8 +243,15 @@ export function buildPace(
   const bestText = hasData ? formatLapTime(bestLapTime) : "--:--.---";
 
   let deltaSeconds: number | null = null;
-  if (hasData && lastLapTime > 0 && bestLapTime > 0) {
-    deltaSeconds = lastLapTime - bestLapTime;
+  // One completed lap makes last == best by construction; "±0.000s"
+  // then reads as a measurement while it says nothing (rig screenshot
+  // lap 2/18). A delta needs at least two laps to compare.
+  const completedLaps = (lapTimeHistory ?? []).filter((x) => x > 0).length;
+  if (hasData && lastLapTime > 0 && bestLapTime > 0 && completedLaps >= 2) {
+    const delta = lastLapTime - bestLapTime;
+    // Last lap == best lap (e.g. lap 3, lap 2 was the fastest so far)
+    // is not a pace measurement either: "±0.000s" says nothing.
+    deltaSeconds = Math.abs(delta) < 0.0005 ? null : delta;
   }
   const deltaTone =
     deltaSeconds === null || deltaSeconds === 0
@@ -302,7 +327,13 @@ export function buildRelative(race: DashRaceInput, hasData: boolean): Relative {
             : "AHEAD"
           : `P${pos + 1}`
         : key.toUpperCase(),
-    gapText: hasData ? formatGap(gap, sign) : "—",
+    // Second line of defence behind the backend gap sanity: an
+    // interval that cannot exist yet this early (P6 "-65.236" in
+    // lap 2) renders as an honest dash, never as a measurement.
+    gapText:
+      hasData && gap <= 25 + Math.max(race.currentLap, 0) * 8
+        ? formatGap(gap, sign)
+        : "—",
     compound: hasData ? compound : "",
     ageText: hasData && compound ? `${age}L` : null,
     lastLapText: hasData ? formatLapTime(lastLap) : "--:--.---",
@@ -310,8 +341,15 @@ export function buildRelative(race: DashRaceInput, hasData: boolean): Relative {
 
   const signals: string[] = [];
   if (hasData && race.carDamage.length > 0) {
+    // Short part names so the signal fits the panel instead of
+    // truncating mid-word ("Front Righ..." on the rig).
+    const shortPart = (part: string) =>
+      part
+        .replace("Front Left Wing", "FL wing")
+        .replace("Front Right Wing", "FR wing")
+        .replace("Rear Wing", "Rear wing");
     const parts = race.carDamage
-      .map((d) => parseDamage(d).part)
+      .map((d) => shortPart(parseDamage(d).part))
       .filter(Boolean)
       .slice(0, 2)
       .join(", ");
@@ -402,17 +440,25 @@ export function buildTyres(
       innerTemp: race.tyreInnerTempRR,
     },
   ];
+  const compound = race.visualTyreCompound || race.tireCompound;
+  // A burst of packets before CarStatus/CarTelemetry arrive leaves all
+  // tyre values at 0 with no compound: that is "unknown", not a
+  // measurement of 0%/0°. Fresh tyres still show 0% once a compound
+  // (or any real temperature/wear) proves the data is there.
+  const tyreData =
+    hasData &&
+    (!!compound ||
+      raw.some((c) => c.wear > 0 || c.surfaceTemp > 0 || c.innerTemp > 0));
   const worstWear = Math.max(...raw.map((c) => c.wear || 0));
   let worstMarked = false;
   const corners: TyreCorner[] = raw.map((c) => {
-    const isWorst = hasData && !worstMarked && (c.wear || 0) === worstWear;
+    const isWorst = tyreData && !worstMarked && (c.wear || 0) === worstWear;
     if (isWorst) worstMarked = true;
     return { ...c, isWorst };
   });
-  const compound = race.visualTyreCompound || race.tireCompound;
   return {
-    compound: hasData ? compound : "",
-    ageDisplay: hasData
+    compound: tyreData ? compound : "",
+    ageDisplay: tyreData
       ? formatTyreAgeDisplay(
           race.tireAgeLaps,
           compound,
@@ -422,7 +468,7 @@ export function buildTyres(
       : "—",
     corners,
     worst: corners.find((c) => c.isWorst) ?? corners[0],
-    hasData,
+    hasData: tyreData,
   };
 }
 
@@ -434,7 +480,16 @@ export interface FuelErs {
   fuelCursorPercent: number;
   ersPercent: number | null;
   ersText: string;
+  /** deploy mode label (NONE/MEDIUM/HOTLAP/OVERTAKE), — when unknown */
+  ersModeText: string;
 }
+
+const ERS_DEPLOY_MODES: Record<number, string> = {
+  0: "NONE",
+  1: "MEDIUM",
+  2: "HOTLAP",
+  3: "OVERTAKE",
+};
 
 const FUEL_STATUS_LABELS: Record<FuelStatus, string> = {
   deficit: "DEFICIT",
@@ -447,7 +502,8 @@ export const ERS_MAX_JOULES = 4_000_000;
 export function buildFuelErs(
   fuelRemainingLaps: number,
   ersStorage: number,
-  hasData: boolean
+  hasData: boolean,
+  ersDeployMode?: number | null
 ): FuelErs {
   const fuelOk = hasData && Number.isFinite(fuelRemainingLaps);
   const status = fuelOk ? getFuelStatus(fuelRemainingLaps) : null;
@@ -462,6 +518,10 @@ export function buildFuelErs(
     fuelCursorPercent: ((clamped + 2) / 4) * 100,
     ersPercent,
     ersText: ersPercent === null ? "—" : `${ersPercent.toFixed(0)}%`,
+    ersModeText:
+      hasData && ersDeployMode != null
+        ? (ERS_DEPLOY_MODES[ersDeployMode] ?? "—")
+        : "—",
   };
 }
 
@@ -747,10 +807,14 @@ export function buildCalmVerdict(
   race: DashRaceInput,
   hasData: boolean
 ): Verdict {
-  const paceDelta =
+  const rawPaceDelta =
     hasData && race.lastLapTime > 0 && race.bestLapTime > 0
       ? race.lastLapTime - race.bestLapTime
       : null;
+  const paceDelta =
+    rawPaceDelta !== null && Math.abs(rawPaceDelta) < 0.0005
+      ? null
+      : rawPaceDelta;
   const headline =
     family === "time-trial"
       ? paceDelta !== null
@@ -771,7 +835,7 @@ export function buildCalmVerdict(
           : "Set a lap to see your delta"
         : family === "practice"
           ? "Long-run pace and tyre wear"
-          : "Waiting for session data",
+          : "The game sends little data in menus — start the formation lap",
     metaText: "",
     outdated: false,
     urgent: false,
@@ -788,6 +852,7 @@ export function buildCalmVerdict(
 
 export interface DashData {
   family: SessionFamily;
+  racePhase: string;
   prompts: PromptDef[];
   quali: QualiData;
   sectors: SectorData[];
@@ -807,34 +872,127 @@ export interface DashData {
   alerts: DashAlert[];
 }
 
+export function isPreStart(phase: string | undefined): boolean {
+  return phase === "grid" || phase === "formation" || phase === "lights";
+}
+
+/**
+ * Calm pre-start verdict: grid slot, compound, tyre-temperature window
+ * and conditions — only what the game actually sends before lights out.
+ * GENERATE stays available so the opening plan is ready at the start.
+ */
+export function buildPreStartVerdict(
+  race: DashRaceInput,
+  strategy: StrategyInput,
+  now: number
+): Verdict {
+  const base = buildVerdict(
+    { ...strategy, plan: null },
+    0,
+    race.pitStopWindowIdealLap,
+    race.isConnected,
+    now
+  );
+  const grid =
+    race.gridPosition > 0
+      ? race.gridPosition
+      : race.playerPosition > 0
+        ? race.playerPosition
+        : null;
+  const headline =
+    race.racePhase === "formation"
+      ? "FORMATION LAP"
+      : race.racePhase === "lights"
+        ? `LIGHTS ${race.startLights ?? 0}/5`
+        : grid
+          ? `GRID P${grid}`
+          : "ON THE GRID";
+  const inners = [
+    race.tyreInnerTempLF,
+    race.tyreInnerTempRF,
+    race.tyreInnerTempLR,
+    race.tyreInnerTempRR,
+  ].filter((v) => v > 0);
+  const inWindow = inners.filter((v) => v >= 85 && v <= 100).length;
+  const tyreText =
+    inners.length > 0
+      ? inWindow === inners.length
+        ? "Tyres in window"
+        : `Tyres ${inWindow}/${inners.length} in window`
+      : null;
+  const conditions =
+    race.trackTemperature !== null && race.trackTemperature !== undefined
+      ? `Track ${race.trackTemperature}°C`
+      : race.weather
+        ? race.weather
+        : null;
+  const explanation =
+    [tyreText, conditions].filter(Boolean).join(" · ") || null;
+  return {
+    ...base,
+    state: race.racePhase === "lights" ? "urgent" : "stay",
+    headline,
+    lapsToGoText: grid && race.racePhase !== "grid" ? `P${grid}` : null,
+    targetCompound: null,
+    explanation,
+    metaText:
+      race.racePhase === "formation"
+        ? "Warm the tyres, plan ready at lights out"
+        : "Opening plan can be generated now",
+    urgent: race.racePhase === "lights",
+  };
+}
+
 export function buildDashData(
   race: DashRaceInput,
   strategy: StrategyInput,
   showActualCompound: boolean,
   now: number
 ): DashData {
-  const connection = buildConnection(race.isConnected, race.lastUpdateMs, now);
+  const preStart = isPreStart(race.racePhase);
+  const family = race.sessionProfile?.family ?? "unknown";
+  const connection = buildConnection(race.isConnected, race.lastUpdateMs, now, {
+    // Unknown family = menus/grid before the Session packet: the game
+    // sends little or nothing there (spec: Motion only while the
+    // player is in control), so the long pre-start grace applies too
+    // instead of flickering to STALE seconds after a stray packet.
+    preStart: preStart || family === "unknown",
+    gamePaused: race.gamePaused,
+  });
   const { hasData } = connection;
 
   const nextRain = (race.weatherForecast ?? []).find(
     (f) => f.RainPercentage > 0
   );
 
-  const family = race.sessionProfile?.family ?? "unknown";
-  return {
+  // On the grid the Session packet may not have arrived yet (bursty
+  // packets in the strategy menu), leaving family "unknown" while the
+  // phase already proves a race grid. The grid state wins over the
+  // honest-empty unknown state; a known non-race family never does.
+  const gridState = preStart && (family === "race" || family === "unknown");
+  const data: DashData = {
     family,
-    prompts: promptsForFamily(family),
+    racePhase: race.racePhase ?? "waiting",
+    prompts: promptsForFamily(gridState ? "race" : family),
     quali: buildQuali(race, hasData),
     sectors: buildSectors(race, hasData),
     connection,
     trackText: hasData && race.trackName ? race.trackName : "—",
     sessionText: hasData && race.sessionType ? race.sessionType : "—",
     lapText:
-      race.sessionProfile?.isTimedSession && hasData && race.sessionTimeLeft > 0
-        ? formatClock(race.sessionTimeLeft)
-        : `LAP ${hasData ? race.currentLap : "–"}/${
-            hasData && race.totalLaps > 0 ? race.totalLaps : "–"
-          }`,
+      gridState && hasData
+        ? race.racePhase === "formation"
+          ? "FORMATION LAP"
+          : race.racePhase === "lights"
+            ? `LIGHTS ${race.startLights ?? 0}/5`
+            : "ON THE GRID"
+        : race.sessionProfile?.isTimedSession &&
+            hasData &&
+            race.sessionTimeLeft > 0
+          ? formatClock(race.sessionTimeLeft)
+          : `LAP ${hasData ? race.currentLap : "–"}/${
+              hasData && race.totalLaps > 0 ? race.totalLaps : "–"
+            }`,
     weatherText: hasData && race.weather ? race.weather.toUpperCase() : "—",
     rainText: !hasData
       ? "—"
@@ -844,17 +1002,26 @@ export function buildDashData(
     isCompleted: race.sessionStatus?.toLowerCase() === "completed",
     safetyCarActive: getSafetyCarType(race.safetyCarStatus) !== null,
     verdict:
-      family === "race"
-        ? buildVerdict(
-            strategy,
-            race.currentLap,
-            race.pitStopWindowIdealLap,
-            race.isConnected,
-            now
-          )
-        : family === "qualifying"
-          ? buildQualiVerdict(strategy, race.isConnected, now)
-          : buildCalmVerdict(family, race, hasData),
+      gridState && hasData && !strategy.plan
+        ? {
+            ...buildPreStartVerdict(race, strategy, now),
+            // No session packet yet = no AI mode/track to plan with;
+            // hide GENERATE until the session identifies itself.
+            ...(family === "unknown"
+              ? { showGenerate: false, generateDisabled: true }
+              : {}),
+          }
+        : family === "race"
+          ? buildVerdict(
+              strategy,
+              race.currentLap,
+              race.pitStopWindowIdealLap,
+              race.isConnected,
+              now
+            )
+          : family === "qualifying"
+            ? buildQualiVerdict(strategy, race.isConnected, now)
+            : buildCalmVerdict(family, race, hasData),
     pace: buildPace(
       race.lastLapTime,
       race.bestLapTime,
@@ -863,9 +1030,60 @@ export function buildDashData(
     ),
     relative: buildRelative(race, hasData),
     tyres: buildTyres(race, showActualCompound, hasData),
-    fuelErs: buildFuelErs(race.fuelRemainingLaps, race.ersStorage, hasData),
+    fuelErs: buildFuelErs(
+      race.fuelRemainingLaps,
+      race.ersStorage,
+      hasData,
+      race.ersDeployMode
+    ),
     alerts: hasData ? buildAlerts(race) : [],
   };
+  // Stale must reach the verdict, not just the pill: a plan computed
+  // from old data is labelled as last-known with its age (the whole
+  // main area is also dimmed in DashView).
+  // Re-validate the standing plan against current telemetry: a plan
+  // is only guardrail-checked when generated, so one made before the
+  // session identified itself (or before damage) could keep saying
+  // NO MORE STOPS while a mandatory stop is owed. The dash never
+  // shows that headline in that state.
+  if (
+    hasData &&
+    family === "race" &&
+    strategy.plan &&
+    strategy.plan.lapToBox === 0 &&
+    race.totalLaps > 10 &&
+    (race.numPitStopsTaken ?? 0) === 0 &&
+    !/rain|storm|wet/i.test(race.weather ?? "")
+  ) {
+    data.verdict = {
+      ...data.verdict,
+      state: "outdated",
+      headline: "STOP STILL OWED",
+      lapsToGoText: "STAY OUT FOR NOW",
+      explanation: "Mandatory stop still to make — refresh plan",
+      outdated: true,
+    };
+  } else if (
+    hasData &&
+    race.carDamage.length > 0 &&
+    data.verdict.explanation &&
+    /no stop needed/i.test(data.verdict.explanation)
+  ) {
+    // "DAMAGE RECEIVED / no stop needed" reads as a contradiction;
+    // name the damage in the call itself.
+    data.verdict = {
+      ...data.verdict,
+      explanation: "Damage noted — stay out, monitor it",
+    };
+  }
+  if (connection.stale && hasData && strategy.plan) {
+    data.verdict = {
+      ...data.verdict,
+      outdated: true,
+      metaText: `STALE ${connection.ageSeconds ?? "?"}s · last known plan`,
+    };
+  }
+  return data;
 }
 
 /** Layout tier from window size: portrait stack vs landscape, compact height. */

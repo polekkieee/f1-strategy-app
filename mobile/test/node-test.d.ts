@@ -25,6 +25,7 @@ declare module "node:assert/strict" {
     ): asserts actual is T;
     ok(value: unknown, message?: string): asserts value;
     match(value: string, regExp: RegExp, message?: string): void;
+    doesNotMatch(value: string, regExp: RegExp, message?: string): void;
   };
   export default assert;
 }

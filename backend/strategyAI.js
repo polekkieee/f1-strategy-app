@@ -315,8 +315,11 @@ Lap ${s.currentLap} of ${s.totalLaps || "?"}${lapsRemaining !== null ? ` (${laps
       : ""
   }
 Assumed pit loss: ~${context.assumedPitLossSeconds}s (assumption, not measured)
+Race phase: ${s.racePhase ?? "unknown"}${
+    s.gridPosition > 0 ? `, grid slot P${s.gridPosition}` : ""
+  }
 Position: P${s.playerPosition}
-Pit status: ${s.pitStatus || "none"}, stops made: ${s.numPitStopsTaken}
+Pit status: ${s.pitStatus || "none"}, stops made: ${s.numPitStopsTaken}${context.mandatoryStopPending ? " — MANDATORY STOP still owed (compound change required); lapToBox 0 is not allowed" : ""}
 Game's own suggested pit lap (a hint only): ${s.pitStopWindowIdealLap > 0 ? s.pitStopWindowIdealLap : "none"}
 
 Car ahead: ${formatRival(s.gapAhead, s.carAheadVisualTyreCompound, s.carAheadActualTyreCompound, s.carAheadTireAgeLaps, s.carAheadLastLapTime)}

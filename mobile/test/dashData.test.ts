@@ -82,6 +82,7 @@ function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
     tyreInnerTempRR: 89,
     tireAgeLaps: 14,
     ersStorage: 2_000_000,
+    ersDeployMode: 1,
     fuelRemainingLaps: 0.8,
     carDamage: [],
     playerPenalties: [],
@@ -89,6 +90,16 @@ function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
     availableTires: [],
     rejoinProjection: null,
     gamePitStopRejoinPosition: 0,
+    racePhase: "racing",
+    gridPosition: 3,
+    resultStatus: 2,
+    safetyCarStatusCode: 0,
+    startLights: 0,
+    lightsOut: true,
+    trackTemperature: 32,
+    airTemperature: 25,
+    packetCount: 10,
+    gamePaused: false,
     isConnected: true,
     lastUpdateMs: NOW,
     ...overrides,
@@ -115,6 +126,71 @@ describe("dash mapper: connection", () => {
     assert.equal(buildConnection(true, NOW - 1000, NOW).kind, "live");
     assert.equal(buildConnection(true, NOW - 3001, NOW).stale, true);
     assert.equal(buildConnection(false, NOW, NOW).stale, true);
+  });
+
+  it("pre-start bursts do not flicker stale after 3s, racing does", () => {
+    // Rig 2026-12-20: grid menu packets arrive in bursts; a 10s gap
+    // pre-start is normal, mid-race it is stale.
+    const grid = buildConnection(true, NOW - 10_000, NOW, { preStart: true });
+    assert.equal(grid.kind, "live");
+    assert.equal(grid.stale, false);
+    assert.equal(buildConnection(true, NOW - 10_000, NOW).kind, "stale");
+    assert.equal(
+      buildConnection(true, NOW - 31_000, NOW, { preStart: true }).kind,
+      "stale"
+    );
+  });
+
+  it("a paused game reads PAUSED, not stale", () => {
+    const paused = buildConnection(true, NOW - 60_000, NOW, {
+      gamePaused: true,
+    });
+    assert.equal(paused.label, "PAUSED");
+    assert.equal(paused.stale, false);
+  });
+
+  it("grid with unknown family shows GRID, not NO SESSION, tyres unknown", () => {
+    const data = buildDashData(
+      race({
+        sessionProfile: profileForFamily("unknown"),
+        sessionType: "",
+        trackName: "",
+        racePhase: "grid",
+        currentLap: 0,
+        totalLaps: 0,
+        gridPosition: 7,
+        playerPosition: 7,
+        resultStatus: 1,
+        lightsOut: false,
+        visualTyreCompound: "",
+        tireCompound: "",
+        actualTyreCompound: "",
+        tireWearLF: 0,
+        tireWearRF: 0,
+        tireWearLR: 0,
+        tireWearRR: 0,
+        tyreSurfaceTempLF: 0,
+        tyreSurfaceTempRF: 0,
+        tyreSurfaceTempLR: 0,
+        tyreSurfaceTempRR: 0,
+        tyreInnerTempLF: 0,
+        tyreInnerTempRF: 0,
+        tyreInnerTempLR: 0,
+        tyreInnerTempRR: 0,
+        tireAgeLaps: 0,
+        lastUpdateMs: NOW - 10_000,
+      }),
+      { plan: null, status: "idle", error: null, cooldownUntil: 0 },
+      false,
+      NOW
+    );
+    assert.equal(data.verdict.headline, "GRID P7");
+    assert.equal(data.lapText, "ON THE GRID");
+    assert.equal(data.connection.kind, "live");
+    assert.equal(data.tyres.hasData, false);
+    assert.equal(data.tyres.ageDisplay, "—");
+    assert.equal(data.verdict.showGenerate, false);
+    assert.ok(data.prompts.length > 0);
   });
 });
 
@@ -186,6 +262,44 @@ describe("dash mapper: verdict", () => {
   });
 });
 
+describe("dash mapper: standing plan revalidation", () => {
+  const noStop = {
+    plan: { ...plan, lapToBox: 0, explanation: "no stop needed" },
+    status: "idle" as const,
+    error: null,
+    cooldownUntil: 0,
+  };
+
+  it("never shows NO MORE STOPS while a mandatory stop is owed", () => {
+    const data = buildDashData(
+      race({ currentLap: 2, totalLaps: 18, numPitStopsTaken: 0 }),
+      noStop,
+      false,
+      NOW
+    );
+    assert.equal(data.verdict.headline, "STOP STILL OWED");
+    assert.equal(data.verdict.outdated, true);
+  });
+
+  it("keeps NO MORE STOPS after the stop, and damage wording consistent", () => {
+    const done = buildDashData(
+      race({ numPitStopsTaken: 1 }),
+      noStop,
+      false,
+      NOW
+    );
+    assert.equal(done.verdict.headline, "NO MORE STOPS");
+
+    const hurt = buildDashData(
+      race({ numPitStopsTaken: 1, carDamage: ["Front Right Wing: 25"] }),
+      noStop,
+      false,
+      NOW
+    );
+    assert.match(hurt.verdict.explanation ?? "", /Damage noted/);
+  });
+});
+
 describe("dash mapper: pace (honest last-vs-best, no invented live delta)", () => {
   it("signs and tones the delta, clamps the bar to ±2s", () => {
     const pace = buildPace(107.423, 107.0, race().lapTimeHistory, true);
@@ -195,11 +309,11 @@ describe("dash mapper: pace (honest last-vs-best, no invented live delta)", () =
     assert.equal(pace.lastText, "1:47.423");
     assert.equal(pace.bestText, "1:47.000");
 
-    const faster = buildPace(106.9, 107.0, [], true);
+    const faster = buildPace(106.9, 107.0, [107.0, 106.9], true);
     assert.equal(faster.deltaText, "-0.100s");
     assert.equal(faster.deltaTone, "good");
 
-    assert.equal(buildPace(120, 100, [], true).barFraction, 1);
+    assert.equal(buildPace(120, 100, [100, 120], true).barFraction, 1);
   });
 
   it("derives trend from last 3 vs previous 3 laps and placeholders without data", () => {
@@ -207,6 +321,17 @@ describe("dash mapper: pace (honest last-vs-best, no invented live delta)", () =
     assert.match(pace.trendText, /^TREND -0\.\d{3}s \/ LAP$/);
     assert.equal(pace.trendTone, "good");
     assert.equal(buildPace(107, 107, [107, 107], true).trendText, "TREND —");
+
+    // One completed lap: last == best by construction, no delta.
+    const single = buildPace(95.2, 95.2, [95.2], true);
+    assert.equal(single.deltaSeconds, null);
+    assert.equal(single.deltaText, "—");
+
+    // Lap 3, lap 2 was the fastest so far: last == best with two
+    // completed laps is still not a pace measurement (rig screenshot).
+    const zero = buildPace(95.2, 95.2, [97.0, 95.2], true);
+    assert.equal(zero.deltaSeconds, null);
+    assert.equal(zero.deltaText, "—");
 
     const empty = buildPace(107, 107, [], false);
     assert.equal(empty.deltaText, "—");
@@ -233,6 +358,26 @@ describe("dash mapper: relative / tyres / fuel-ers / alerts", () => {
     );
     assert.match(hurt.signalText ?? "", /DAMAGE \(1\)/);
     assert.match(hurt.signalText ?? "", /PENALTY \+5s/);
+
+    // Rig screenshot lap 2/18: "-65.236" to P6 cannot exist yet.
+    const absurd = buildRelative(
+      race({ currentLap: 2, playerPosition: 7, gapAhead: 65.236 }),
+      true
+    );
+    assert.equal(absurd.ahead.gapText, "—");
+    const late = buildRelative(
+      race({ currentLap: 30, gapAhead: 65.236 }),
+      true
+    );
+    assert.equal(late.ahead.gapText, "-65.236");
+
+    // Damage signal fits: short part names, no mid-word truncation.
+    const wing = buildRelative(
+      race({ carDamage: ["Front Right Wing: 25"] }),
+      true
+    );
+    assert.match(wing.signalText ?? "", /FR wing/);
+    assert.doesNotMatch(wing.signalText ?? "", /Front Righ/);
 
     const empty = buildRelative(race(), false);
     assert.equal(empty.ahead.gapText, "—");

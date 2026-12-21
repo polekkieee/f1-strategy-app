@@ -61,7 +61,7 @@ describe("FuelErsPanelView presentation", () => {
     assert.ok(findTexts(safe).includes("+1.8 laps"));
     assert.ok(hasStyleColor(collectNodes(safe), colors.good));
 
-    // radicaal rustig: no badge, scale labels or ERS text at 50%
+    // radicaal rustig: no fuel badge or scale labels
     for (const label of [
       "FUEL MARGIN",
       "DEFICIT",
@@ -71,15 +71,55 @@ describe("FuelErsPanelView presentation", () => {
       "0.0",
       "+0.5",
       "+2.0",
-      "ERS",
-      "50%",
     ]) {
       assert.ok(!findTexts(safe).includes(label), `no label ${label}`);
     }
-    // ERS percentage only appears when low
+    // ERS lane always carries useful info: bar + percentage, also at 50%.
+    // No label or deploy-mode text (Sam: header row removed).
+    assert.ok(!findTexts(safe).includes("ERS"), "no ERS label text");
+    assert.ok(findTexts(safe).includes("50%"), "ERS percentage always shown");
+    // fuel margin one step smaller than the old primary scale (32/28)
+    const fuelSizes = styleObjects(collectNodes(safe))
+      .map((s) => s.fontSize)
+      .filter((n) => typeof n === "number");
+    assert.ok(fuelSizes.includes(28), "fuel value at 28pt");
+    assert.ok(!fuelSizes.includes(32), "fuel value no longer 32pt");
     const lowErs = render(1.8, 400_000);
     assert.ok(findTexts(lowErs).includes("10%"), "low ERS shows percentage");
     assert.ok(countTabularNums(collectNodes(neg)) >= 1, "tabular numerals");
+  });
+
+  it("ERS lane height is constant, no label/mode text, no layout shift", async () => {
+    const { FuelErsPanelView } =
+      await import("../components/dash/FuelErsPanel");
+    const renders = [
+      FuelErsPanelView({ fuelErs: buildFuelErs(1.8, 4_000_000, true, 3) }),
+      FuelErsPanelView({ fuelErs: buildFuelErs(1.8, 400_000, true, 0) }),
+      FuelErsPanelView({ fuelErs: buildFuelErs(1.8, 0, false, null) }),
+    ];
+    // same fixed lane height in every state: full, low and no data
+    for (const tree of renders) {
+      const heights = styleObjects(collectNodes(tree))
+        .map((s) => s.height)
+        .filter((h) => h === 44);
+      assert.equal(heights.length, 1, "one fixed-height ERS lane");
+      assert.ok(!findTexts(tree).includes("ERS"), "no ERS label text");
+      for (const mode of ["NONE", "MEDIUM", "HOTLAP", "OVERTAKE"]) {
+        assert.ok(
+          !findTexts(tree).includes(mode),
+          `no deploy-mode text ${mode}`
+        );
+      }
+    }
+    assert.ok(findTexts(renders[0]).includes("100%"));
+    assert.ok(findTexts(renders[1]).includes("10%"));
+    // no data: honest placeholders, lane still there
+    assert.ok(findTexts(renders[2]).includes("—"));
+    // deploy mode data stays in state/a11y, unknown stays honest
+    assert.equal(buildFuelErs(1, 2_000_000, true, 1).ersModeText, "MEDIUM");
+    assert.equal(buildFuelErs(1, 2_000_000, true, 2).ersModeText, "HOTLAP");
+    assert.equal(buildFuelErs(1, 2_000_000, true, 9).ersModeText, "—");
+    assert.equal(buildFuelErs(1, 2_000_000, false, 3).ersModeText, "—");
   });
 
   it("renders placeholders without telemetry and reacts to store updates", async () => {

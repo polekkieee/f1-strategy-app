@@ -135,4 +135,63 @@ describe("Dash banner lane (penalties / safety car / pitting)", () => {
     assert.equal(bannerLaneHeight({ compact: false, portrait: false }), 44);
     assert.equal(bannerLaneHeight({ compact: false, portrait: true }), 52);
   });
+
+  it("every alert situation: vertical side lines only, banner too", async () => {
+    const { AlertSideLines, alertSideLineColor } =
+      await import("../components/dash/AlertOverlay");
+    const situations: Array<[Partial<DashRaceInput>, string]> = [
+      [{ playerPenalties: ["Drive through"] }, palette.bad],
+      [{ safetyCarStatus: "Full Safety Car" }, palette.warn],
+      [{ safetyCarStatus: "Virtual Safety Car" }, palette.warn],
+      [{ pitStatus: "pitting" }, palette.accent],
+    ];
+    for (const [overrides, color] of situations) {
+      const alerts = buildAlerts(race(overrides));
+      assert.equal(alertSideLineColor(alerts), color);
+      const lines = collectNodes(AlertSideLines({ alerts }));
+      const bars = lines
+        .map((n) => Object.assign({}, ...styleObjects([n])))
+        .filter(
+          (s) => s.position === "absolute" && s.backgroundColor === color
+        );
+      assert.equal(bars.length, 2, "left + right vertical lines");
+      assert.ok(
+        bars.every((s) => s.width === 4 && s.top === 0 && s.bottom === 0)
+      );
+      // banner itself: vertical borders only, no horizontal border
+      const bannerStyles = styleObjects(collectNodes(await overlay(overrides)));
+      assert.ok(
+        bannerStyles.some(
+          (s) => s.borderLeftWidth === 3 && s.borderRightWidth === 3
+        ),
+        "banner has vertical lines"
+      );
+      assert.ok(
+        !bannerStyles.some((s) => s.borderWidth !== undefined),
+        "banner has no full border"
+      );
+    }
+    // quali alerts follow the same rule via their tone
+    const quali = buildAlerts(
+      race({
+        sessionProfile: profileForFamily("qualifying"),
+        sessionTimeLeft: 120,
+        weatherForecast: [],
+      } as Partial<DashRaceInput>)
+    );
+    assert.equal(alertSideLineColor(quali), palette.bad);
+    assert.equal(alertSideLineColor([]), null);
+    assert.equal(alertSideLineColor([], true), palette.warn);
+  });
+
+  it("radio banner text is glanceable size, not shrunk small print", async () => {
+    const { BannerLaneView } = await import("../components/dash/AlertOverlay");
+    const node = BannerLaneView({
+      alerts: [],
+      radioBanner: '📻 "Box now: P6, train of 3."',
+      compact: true,
+    });
+    const nodes = collectNodes(node);
+    assert.ok(hasStyleProperty(nodes, "fontSize", 17));
+  });
 });

@@ -4,6 +4,7 @@ import { F1_25_CONSTANTS, F1_25_HELPERS } from "./udpAppendices.js";
 import { raceStore, resetState } from "./raceStateStore.js";
 import { sessionProfileForTypeId } from "./sessionProfile.js";
 import { computeRejoinProjection } from "./rejoinTraffic.js";
+import { deriveRacePhase } from "./racePhase.js";
 
 const { PACKET_IDS } = F1_25_CONSTANTS;
 
@@ -18,6 +19,71 @@ function removeFirstPlayerPenalty(state, penalty) {
 }
 
 let socket = null;
+
+// Packet diagnostics: what actually arrives from the game, including
+// packet types we do not handle. Rig finding (2026-12-21): on the grid /
+// in the strategy menu Sam saw an empty session and only a brief LIVE
+// when pressing pause. The spec (other/Data Output from F1 25 v3.pdf)
+// says Motion is only sent while the player is in control (p.2-3),
+// Session runs at 2/s and LapData at the menu send rate (p.3-5), and
+// BUTN button events fire on button presses (p.7) — so a pause press
+// can be the only packet in a menu that otherwise sends (almost)
+// nothing. Counting every parsed packet by id/event code, exposed on
+// /health, lets one grid test prove which of those it is.
+const PACKET_NAMES = Object.fromEntries(
+  Object.entries(PACKET_IDS).map(([name, id]) => [id, name])
+);
+let diagnostics = null;
+export function resetTelemetryDiagnostics() {
+  diagnostics = {
+    startedAt: new Date().toISOString(),
+    totalPackets: 0,
+    packetsById: {},
+    eventCodes: {},
+    lastPacketAt: null,
+    lastPacketId: null,
+    lastEventCode: null,
+    lastSessionPacketAt: null,
+    lastLapDataAt: null,
+    packetFormat: null,
+    gameYear: null,
+    sessionUID: "",
+    playerCarIndex: null,
+  };
+  return diagnostics;
+}
+resetTelemetryDiagnostics();
+
+export function recordPacketDiagnostics(packet, now = Date.now()) {
+  const header = packet?.m_header;
+  if (!header) return diagnostics;
+  const id = header.m_packetId;
+  const name = PACKET_NAMES[id] ?? `UNKNOWN_${id}`;
+  diagnostics.totalPackets += 1;
+  diagnostics.packetsById[name] = (diagnostics.packetsById[name] ?? 0) + 1;
+  diagnostics.lastPacketAt = new Date(now).toISOString();
+  diagnostics.lastPacketId = name;
+  diagnostics.packetFormat = header.m_packetFormat ?? null;
+  diagnostics.gameYear = header.m_gameYear ?? null;
+  diagnostics.sessionUID = packetSessionUID(packet);
+  diagnostics.playerCarIndex = header.m_playerCarIndex ?? null;
+  if (id === PACKET_IDS.SESSION) {
+    diagnostics.lastSessionPacketAt = diagnostics.lastPacketAt;
+  }
+  if (id === PACKET_IDS.LAP_DATA) {
+    diagnostics.lastLapDataAt = diagnostics.lastPacketAt;
+  }
+  if (id === PACKET_IDS.EVENT && packet.m_eventStringCode) {
+    const code = packet.m_eventStringCode;
+    diagnostics.eventCodes[code] = (diagnostics.eventCodes[code] ?? 0) + 1;
+    diagnostics.lastEventCode = code;
+  }
+  return diagnostics;
+}
+
+export function getTelemetryDiagnostics() {
+  return structuredClone(diagnostics);
+}
 
 function getPacketTimestamp(packet) {
   const sessionTime = packet?.m_header?.m_sessionTime;
@@ -129,6 +195,13 @@ function handleSession(state, sessionData) {
   state.safetyCarStatus = F1_25_HELPERS.getSafetyCarStatus(
     sessionData.m_safetyCarStatus
   );
+  state.safetyCarStatusCode = sessionData.m_safetyCarStatus ?? -1;
+  // m_gamePaused lives in the Session packet body, not the header, and
+  // per spec p.4 only applies to network games (offline pause may never
+  // set it) — read it from the right place and treat it as a hint.
+  state.gamePaused = sessionData.m_gamePaused === 1;
+  state.trackTemperature = sessionData.m_trackTemperature ?? null;
+  state.airTemperature = sessionData.m_airTemperature ?? null;
   // Family/game rejoin prediction may only arrive with this packet.
   refreshRejoinProjection(state);
 }
@@ -198,6 +271,8 @@ function handleLapData(state, lapData) {
   if (!me) return;
 
   state.playerPosition = me.m_carPosition;
+  state.gridPosition = me.m_gridPosition ?? 0;
+  state.resultStatus = me.m_resultStatus ?? -1;
   state.driverStatus = me.m_driverStatus ?? -1;
   // Traffic for qualifying run timing: other cars on a flying lap.
   state.carsOnFlyingLap = (lapData.m_lapData ?? []).filter(
@@ -244,22 +319,69 @@ function handleLapData(state, lapData) {
   const carAhead = state.carAheadIndex ?? -1;
   const carBehind = state.carBehindIndex ?? -1;
 
+  // Interval fallback: early laps / bursty grid packets can carry a 0
+  // delta-to-car-in-front while delta-to-leader already differs; the
+  // difference of leader gaps is the same interval.
+  const leaderGap = (car) =>
+    car
+      ? (car.m_deltaToRaceLeaderMinutesPart ?? 0) * 60 +
+        (car.m_deltaToRaceLeaderMSPart ?? 0) / 1000
+      : 0;
+  // Gap sanity (rig screenshot 2026-12-21: P6 "-65.236" in lap 2).
+  // Bursty packets can mix leader gaps from different moments, and the
+  // fallback then invents an interval that cannot exist yet. An
+  // interval to the adjacent car is bounded by race progress (the
+  // field starts together; even a spin drops you to cars right behind
+  // you, not to a minute of empty track in lap 2) and, when leader
+  // gaps are present, by consistency with them: the car ahead cannot
+  // be further from the leader than you, and your interval to it
+  // cannot exceed your own gap to the leader. Impossible values
+  // become 0, which the dash renders as an honest dash.
+  const maxPlausibleGap =
+    state.currentLap > 0 ? 25 + state.currentLap * 8 : 120;
+  const saneGap = (gap, otherLeaderGap, direction) => {
+    if (!Number.isFinite(gap) || gap <= 0 || gap > maxPlausibleGap) return 0;
+    const myLeaderGap = leaderGap(me);
+    if (myLeaderGap > 0 && otherLeaderGap > 0) {
+      if (direction === "ahead") {
+        if (otherLeaderGap > myLeaderGap + 1) return 0;
+        if (gap > myLeaderGap + 1) return 0;
+      } else if (otherLeaderGap < myLeaderGap - 1) {
+        return 0;
+      }
+    }
+    return gap;
+  };
   if (carAhead !== -1) {
-    state.gapAhead =
+    const aheadCar = lapData.m_lapData[carAhead];
+    const direct =
       me.m_deltaToCarInFrontMinutesPart * 60 +
       me.m_deltaToCarInFrontMSPart / 1000;
-    state.carAheadLastLapTime =
-      lapData.m_lapData[carAhead].m_lastLapTimeInMS / 1000;
+    state.gapAhead =
+      saneGap(direct, leaderGap(aheadCar), "ahead") ||
+      saneGap(
+        leaderGap(me) - leaderGap(aheadCar),
+        leaderGap(aheadCar),
+        "ahead"
+      );
+    state.carAheadLastLapTime = aheadCar.m_lastLapTimeInMS / 1000;
   } else {
     state.gapAhead = 0;
     state.carAheadLastLapTime = 0;
   }
   if (carBehind !== -1) {
+    const behindCar = lapData.m_lapData[carBehind];
+    const direct =
+      behindCar.m_deltaToCarInFrontMinutesPart * 60 +
+      behindCar.m_deltaToCarInFrontMSPart / 1000;
     state.gapBehind =
-      lapData.m_lapData[carBehind].m_deltaToCarInFrontMinutesPart * 60 +
-      lapData.m_lapData[carBehind].m_deltaToCarInFrontMSPart / 1000;
-    state.carBehindLastLapTime =
-      lapData.m_lapData[carBehind].m_lastLapTimeInMS / 1000;
+      saneGap(direct, leaderGap(behindCar), "behind") ||
+      saneGap(
+        leaderGap(behindCar) - leaderGap(me),
+        leaderGap(behindCar),
+        "behind"
+      );
+    state.carBehindLastLapTime = behindCar.m_lastLapTimeInMS / 1000;
   } else {
     state.gapBehind = 0;
     state.carBehindLastLapTime = 0;
@@ -309,6 +431,10 @@ function handleCarStatus(state, carStatusData) {
   state.visualTyreCompound = visualCompound;
   state.tireAgeLaps = myStatus.m_tyresAgeLaps;
   state.ersStorage = myStatus.m_ersStoreEnergy;
+  state.ersDeployMode =
+    typeof myStatus.m_ersDeployMode === "number"
+      ? myStatus.m_ersDeployMode
+      : null;
   state.fuelRemainingLaps = myStatus.m_fuelRemainingLaps;
 }
 
@@ -373,12 +499,43 @@ function handleEvent(state, eventData) {
 
   switch (eventData.m_eventStringCode) {
     case "SSTA": // Session Started
+      // SSTA can arrive after the frame-1 initialisation burst (spec
+      // p.20: Session/LapData/... at timestamp 0). A blind reset wipes
+      // track/profile/grid slot until the next Session packet — half a
+      // second when packets flow, but an empty session for as long as
+      // the strategy menu stays quiet. Preserve session identity when
+      // the UID matches; a different UID was already reset in dispatch.
+      const keep =
+        state.sessionStatus === "completed"
+          ? {}
+          : {
+              trackName: state.trackName,
+              sessionType: state.sessionType,
+              sessionProfile: state.sessionProfile,
+              totalLaps: state.totalLaps,
+              gridPosition: state.gridPosition,
+              playerPosition: state.playerPosition,
+              resultStatus: state.resultStatus,
+              weather: state.weather,
+              trackTemperature: state.trackTemperature,
+              airTemperature: state.airTemperature,
+              safetyCarStatusCode: state.safetyCarStatusCode,
+              packetCount: state.packetCount,
+            };
       resetState(state);
+      Object.assign(state, keep);
       state.sessionStatus = "active";
       state.sessionUID = packetSessionUID(eventData);
       break;
     case "SEND": // Session Ended
       state.sessionStatus = "completed";
+      break;
+    case "STLG": // Start lights: number of red lights showing
+      state.startLights = eventData.m_eventDetails?.numLights ?? 0;
+      break;
+    case "LGOT": // Lights out: the race is on
+      state.lightsOut = true;
+      state.startLights = 0;
       break;
     case "PENA": // Penalty
       if (eventData.m_eventDetails?.vehicleIdx === playerCarIndex) {
@@ -494,15 +651,12 @@ export function processPacket(state, packet) {
 }
 
 function dispatchPacket(state, packet) {
-  // Same guard for non-session packets arriving first in a new session:
-  // retained end-of-session state must not leak into live driving.
+  // A new sessionUID is a new session, whichever packet arrives first
+  // and whether or not the old session completed: quitting to the menu
+  // and starting a new race must not leak the old session's plan,
+  // relative or sectors into the new grid (rig finding 2026-12-20).
   const uid = packetSessionUID(packet);
-  if (
-    uid &&
-    state.sessionUID &&
-    uid !== state.sessionUID &&
-    state.sessionStatus === "completed"
-  ) {
+  if (uid && state.sessionUID && uid !== state.sessionUID) {
     resetState(state);
     state.sessionUID = uid;
   }
@@ -535,6 +689,16 @@ function dispatchPacket(state, packet) {
       break;
   }
 
+  // BUTN (button status, spec p.7) proves a button was pressed, not
+  // that session data is flowing: counting it made an empty grid flash
+  // LIVE on every pause press. It still lands in diagnostics.
+  const isButtonEvent =
+    packet.m_header.m_packetId === PACKET_IDS.EVENT &&
+    packet.m_eventStringCode === "BUTN";
+  if (!isButtonEvent) {
+    state.packetCount = (state.packetCount ?? 0) + 1;
+  }
+  state.racePhase = deriveRacePhase(state);
   return state;
 }
 
@@ -569,6 +733,7 @@ export function start() {
     }
     const packet = parsed?.packetData?.data;
     if (!packet?.m_header) return;
+    recordPacketDiagnostics(packet);
     if (!HANDLED_PACKET_IDS.has(packet.m_header.m_packetId)) return;
     raceStore.mutate((state) => processPacket(state, packet));
   });

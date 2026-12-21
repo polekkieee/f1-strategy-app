@@ -6,44 +6,59 @@ import {
   getTyreWearColor,
   formatTyreWear,
 } from "../../utils/tyre";
-import {
-  palette,
-  radii,
-  spacing,
-  tabularNums,
-  type as typeScale,
-} from "../../ui/theme";
+import { palette, radii, spacing, tabularNums } from "../../ui/theme";
 import { CompoundChipView, PanelView } from "./Panel";
 
 /**
- * One temperature indication per corner: a band-coloured dot while the
- * carcass temp sits in the 85–100°C window, the number itself only when
- * it falls outside it. No SURF/CARC label rows.
+ * One temperature indication per corner, always visible: a band-coloured
+ * dot while the carcass temp sits in the 85–100°C window, the number
+ * itself when it falls outside it. The row has a reserved height so the
+ * indication can never be clipped out of the box (rig screenshot
+ * 2026-12-21: percentages small, temp/dot nowhere to be seen, the 2%
+ * corner cut off at the bottom). No SURF/CARC label rows.
  */
 function TempIndication({
   corner,
   hasData,
+  compact = false,
 }: {
   corner: TyreCorner;
   hasData: boolean;
+  compact?: boolean;
 }) {
-  if (!hasData) return <View style={s.tempDot} />;
+  if (!hasData) {
+    return (
+      <View style={[s.tempRow, compact && s.tempRowCompact]}>
+        <View style={s.tempDot} />
+      </View>
+    );
+  }
   const temp = Math.round(corner.innerTemp || 0);
   const color = getTyreTempColor(corner.innerTemp);
-  if (temp >= 85 && temp <= 100) {
-    return <View style={[s.tempDot, { backgroundColor: color }]} />;
-  }
   return (
-    <Text
-      style={[s.tempOut, { color }]}
-      numberOfLines={1}
-      adjustsFontSizeToFit
-      minimumFontScale={0.75}
-    >
-      {`${temp}°`}
-    </Text>
+    <View style={[s.tempRow, compact && s.tempRowCompact]}>
+      {temp >= 85 && temp <= 100 ? (
+        <View style={[s.tempDot, { backgroundColor: color }]} />
+      ) : (
+        <Text
+          style={[s.tempOut, compact && s.tempOutCompact, { color }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.75}
+        >
+          {`${temp}°`}
+        </Text>
+      )}
+    </View>
   );
 }
+
+const CORNER_NAMES: Record<TyreCorner["label"], string> = {
+  LF: "Left front",
+  RF: "Right front",
+  LR: "Left rear",
+  RR: "Right rear",
+};
 
 export function TyreCornerView({
   corner,
@@ -59,10 +74,10 @@ export function TyreCornerView({
     <View
       accessibilityLabel={
         hasData
-          ? `${corner.label} tyre ${formatTyreWear(corner.wear)} worn, ` +
+          ? `${CORNER_NAMES[corner.label]} tyre ${formatTyreWear(corner.wear)} worn, ` +
             `surface ${Math.round(corner.surfaceTemp || 0)} degrees, ` +
             `carcass ${Math.round(corner.innerTemp || 0)} degrees`
-          : `${corner.label} tyre, no data`
+          : `${CORNER_NAMES[corner.label]} tyre, no data`
       }
       style={[
         s.corner,
@@ -70,23 +85,19 @@ export function TyreCornerView({
         corner.isWorst && { borderColor: wearColor, borderWidth: 1.5 },
       ]}
     >
-      <View style={s.cornerHead}>
-        <Text style={s.cornerLabel} numberOfLines={1}>
-          {corner.label}
-        </Text>
-        <TempIndication corner={corner} hasData={hasData} />
-      </View>
       <Text
         style={[
           s.wear,
           compact && s.wearCompact,
           corner.isWorst && s.wearWorst,
+          compact && corner.isWorst && s.wearWorstCompact,
           { color: wearColor },
         ]}
         numberOfLines={1}
       >
         {hasData ? formatTyreWear(corner.wear) : "—"}
       </Text>
+      <TempIndication corner={corner} hasData={hasData} compact={compact} />
     </View>
   );
 }
@@ -94,32 +105,61 @@ export function TyreCornerView({
 export interface TyrePanelViewProps {
   tyres: Tyres;
   compact?: boolean;
+  /**
+   * Compound chip + stint age above the grid. Only where that info is
+   * not already on screen: in race (and grid/unknown) the relative
+   * panel shows compound + age next to the player's position, so the
+   * header is duplicate and its height goes to the corners. In
+   * qualifying/TT/practice the left panel is clock/sectors and this
+   * header is the only place compound + age appear, so it stays.
+   */
+  showHeader?: boolean;
 }
 
 /**
- * Right zone (top), radicaal rustig: compound chip + stint age, then the
- * 2×2 wear grid with the worst corner ringed and biggest. No header,
- * no WORST row, no temperature label rows.
+ * Right zone (top), radicaal rustig: the 2×2 wear grid with the worst
+ * corner ringed and biggest. Wear % and the temp indication are the
+ * main info per tyre, big and centred in each box. No corner labels:
+ * position in the 2×2 is the corner. Compound + age live in the
+ * accessibility label even when the visual header is off.
  */
-export function TyrePanelView({ tyres, compact = false }: TyrePanelViewProps) {
+export function TyrePanelView({
+  tyres,
+  compact = false,
+  showHeader = false,
+}: TyrePanelViewProps) {
+  const rows = [tyres.corners.slice(0, 2), tyres.corners.slice(2, 4)];
   return (
     <PanelView
       compact={compact}
       right={
-        <View style={s.headRight}>
-          <CompoundChipView compound={tyres.compound} />
-          <Text style={s.age}>{tyres.ageDisplay}</Text>
-        </View>
+        showHeader ? (
+          <View style={s.headRight}>
+            <CompoundChipView compound={tyres.compound} />
+            <Text style={s.age}>{tyres.ageDisplay}</Text>
+          </View>
+        ) : undefined
       }
     >
-      <View style={s.grid}>
-        {tyres.corners.map((corner) => (
-          <TyreCornerView
-            key={corner.label}
-            corner={corner}
-            hasData={tyres.hasData}
-            compact={compact}
-          />
+      <View
+        style={s.grid}
+        accessibilityLabel={
+          tyres.hasData
+            ? `Tyres: ${tyres.compound || "unknown"} compound, ${tyres.ageDisplay.toLowerCase()}`
+            : "Tyres: no data"
+        }
+      >
+        {rows.map((row, i) => (
+          <View key={i} style={s.row}>
+            {row.map((corner) => (
+              <TyreCornerView
+                key={corner.label}
+                corner={corner}
+                hasData={tyres.hasData}
+                compact={compact}
+              />
+            ))}
+          </View>
         ))}
       </View>
     </PanelView>
@@ -142,59 +182,81 @@ const s = StyleSheet.create({
   },
   grid: {
     flex: 1,
+    minHeight: 0,
+    gap: spacing.sm,
+  },
+  row: {
+    // Two flex rows instead of wrapped 48% boxes: rows + gap always fit
+    // the panel height exactly, so the bottom corners can never be
+    // clipped or painted over by the fuel panel, header or no header.
+    flex: 1,
+    minHeight: 0,
     flexDirection: "row",
-    flexWrap: "wrap",
     gap: spacing.sm,
   },
   corner: {
-    // basis + shrink so two corners + gap always fit the panel width
-    flexBasis: "48%",
-    flexGrow: 1,
-    flexShrink: 1,
+    flex: 1,
     minWidth: 0,
+    minHeight: 0,
+    overflow: "hidden",
     borderWidth: 1,
     borderColor: palette.border,
     borderRadius: radii.md,
     backgroundColor: palette.bg,
     paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.sm,
+    paddingVertical: spacing.xs,
     justifyContent: "center",
+    alignItems: "center",
     gap: spacing.xxs,
   },
   cornerCompact: {
-    paddingVertical: spacing.xs,
+    paddingVertical: spacing.xxs,
   },
-  cornerHead: {
-    flexDirection: "row",
-    justifyContent: "space-between",
+  tempRow: {
+    // Reserved height: the temp/dot row exists even before data, so
+    // wear + temp always fit the box together.
+    height: 18,
     alignItems: "center",
-    gap: spacing.xs,
+    justifyContent: "center",
   },
-  cornerLabel: {
-    ...typeScale.labelCompact,
-    color: palette.muted,
+  tempRowCompact: {
+    height: 16,
   },
   tempDot: {
-    width: 8,
-    height: 8,
+    width: 10,
+    height: 10,
     borderRadius: radii.pill,
     backgroundColor: palette.border,
   },
   tempOut: {
-    fontSize: 12,
+    fontSize: 15,
+    lineHeight: 18,
     fontWeight: "900",
     flexShrink: 1,
+    textAlign: "center",
     ...tabularNums,
   },
+  tempOutCompact: {
+    fontSize: 14,
+    lineHeight: 16,
+  },
   wear: {
-    fontSize: 22,
+    fontSize: 28,
+    lineHeight: 30,
     fontWeight: "900",
+    textAlign: "center",
     ...tabularNums,
   },
   wearCompact: {
-    fontSize: 20,
+    fontSize: 24,
+    lineHeight: 26,
   },
   wearWorst: {
-    fontSize: 26,
+    fontSize: 32,
+    lineHeight: 34,
+  },
+  wearWorstCompact: {
+    fontSize: 27,
+    lineHeight: 29,
   },
 });
