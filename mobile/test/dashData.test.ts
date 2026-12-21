@@ -502,3 +502,70 @@ describe("prompt haptics", () => {
     useSettingsStore.setState({ enableHapticAlerts: true });
   });
 });
+
+describe("dash mapper: one-shot qualifying (Sam's rig finding)", () => {
+  const oneShotProfile = profileForFamily("qualifying", {
+    sessionTypeId: 9,
+    cutPosition: null,
+    isTimedSession: false,
+    aiMode: "none",
+    isOneShot: true,
+  });
+  // Standing advice from a previous session must never surface.
+  const standingAdvice = {
+    plan,
+    qualiAdvice: {
+      action: "OUT_NOW" as const,
+      inMinutes: 0,
+      compound: "Soft" as const,
+      explanation: "stale run plan",
+      confidence: "high" as const,
+    },
+    status: "idle" as const,
+    error: null,
+    cooldownUntil: 0,
+  };
+
+  it("calm verdict, no generate, no RUN prompts, no quali alerts", () => {
+    const data = buildDashData(
+      race({
+        sessionProfile: oneShotProfile,
+        sessionType: "One-Shot Qualifying",
+        sessionTimeLeft: 120,
+        currentLap: 1,
+        totalLaps: 1,
+        weatherForecast: [
+          { TimeOffsetMinutes: 5, Weather: "Light Rain", RainPercentage: 60 },
+        ],
+      }),
+      standingAdvice,
+      false,
+      NOW
+    );
+    assert.equal(data.verdict.headline, "ONE-SHOT QUALI");
+    assert.equal(data.verdict.showGenerate, false);
+    assert.doesNotMatch(data.verdict.explanation ?? "", /stale/);
+    assert.deepEqual(
+      data.prompts.map((p) => p.key),
+      ["TYRE_STATUS", "WEATHER"]
+    );
+    assert.deepEqual(data.alerts, []);
+    assert.equal(data.quali.cutText, "ONE FLYING LAP");
+    assert.equal(data.quali.setsText, "—");
+  });
+
+  it("normal qualifying keeps run plan verdict and RUN prompt", () => {
+    const data = buildDashData(
+      race({
+        sessionProfile: profileForFamily("qualifying"),
+        sessionType: "Qualifying 2",
+        sessionTimeLeft: 600,
+      }),
+      standingAdvice,
+      false,
+      NOW
+    );
+    assert.equal(data.verdict.headline, "OUT LAP NOW");
+    assert.equal(data.prompts[0].key, "RUN");
+  });
+});

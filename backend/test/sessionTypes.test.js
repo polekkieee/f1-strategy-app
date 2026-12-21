@@ -6,6 +6,7 @@ import { processPacket } from "../telemetryService.js";
 import { createInitialState } from "../raceStateStore.js";
 import { createSessionPacket, createPacketHeader } from "./fixtures/packets.js";
 import { F1_25_CONSTANTS } from "../udpAppendices.js";
+import { suggestAiAdvice } from "../strategyAI.js";
 
 describe("sessionProfileForTypeId", () => {
   it("maps all 18 session type ids to families", () => {
@@ -286,6 +287,56 @@ describe("AI trigger engine", () => {
         { ...base, family: "qualifying", insideCut: true },
         { ...base, family: "qualifying", insideCut: false }
       ).includes("qualiCut")
+    );
+  });
+});
+
+describe("one-shot qualifying (Sam's rig finding, 2026-12-21)", () => {
+  it("ids 9 and 14 are one-shot: qualifying family, aiMode none", () => {
+    for (const id of [9, 14]) {
+      const profile = sessionProfileForTypeId(id);
+      assert.equal(profile.family, "qualifying", `id ${id}`);
+      assert.equal(profile.isOneShot, true, `id ${id}`);
+      assert.equal(profile.aiMode, "none", `id ${id}`);
+      assert.equal(profile.isTimedSession, false, `id ${id}`);
+      assert.equal(profile.cutPosition, null, `id ${id}`);
+    }
+    // Normal quali formats unchanged.
+    for (const id of [5, 6, 7, 8, 10, 11, 12, 13]) {
+      const profile = sessionProfileForTypeId(id);
+      assert.equal(profile.isOneShot, false, `id ${id}`);
+      assert.equal(profile.aiMode, "quali", `id ${id}`);
+    }
+  });
+
+  it("one-shot session packet: no qualiRun, no triggers, advice 409", async () => {
+    const state = createInitialState();
+    processPacket(
+      state,
+      createSessionPacket({ m_sessionType: 9, m_sessionTimeLeft: 300 })
+    );
+    state.trackName = "Silverstone";
+    state.currentLap = 1;
+    assert.equal(state.sessionProfile.isOneShot, true);
+    assert.equal(state.qualiRun, null);
+
+    const engine = createTriggerEngine({ minIntervalMs: 0 });
+    const t0 = 4_000_000;
+    assert.equal(
+      engine.observe(state, { now: t0, lastTelemetryAt: t0 }),
+      null
+    );
+    assert.equal(
+      engine.observe(
+        { ...state, sessionTimeLeft: 60 },
+        { now: t0 + 1000, lastTelemetryAt: t0 + 1000 }
+      ),
+      null
+    );
+
+    await assert.rejects(
+      () => suggestAiAdvice(state, { env: {} }),
+      (error) => error.status === 409
     );
   });
 });

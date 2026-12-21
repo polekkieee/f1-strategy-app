@@ -29,7 +29,10 @@ The backend translates the game's session type into a session profile
 only what that session can answer: race blocks (relative, fuel, BOX?) only
 in races, qualifying gets a session clock, the elimination cut and a run
 plan, time trial shows sector deltas, practice stays calm. AI advice exists
-for race (pit plan) and qualifying (run plan) only.
+for race (pit plan) and qualifying (run plan) only. One-shot qualifying and
+one-shot sprint shootout are the exception inside qualifying: a single
+flying lap has no strategy, so they get no AI, no triggers, no RUN?
+calculator and a calm dash (position, best lap, tyres) only.
 
 PitAI also advises on its own at deterministic trigger moments (session
 start, safety car, pit window opens, tyre cliff, undercut gap, penalty,

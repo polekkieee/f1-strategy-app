@@ -15,6 +15,7 @@ export function profileForFamily(
       hasFuelStrategy: true,
       isTimedSession: false,
       aiMode: "race",
+      isOneShot: false,
     },
     qualifying: {
       family,
@@ -25,6 +26,7 @@ export function profileForFamily(
       hasFuelStrategy: false,
       isTimedSession: true,
       aiMode: "quali",
+      isOneShot: false,
     },
     practice: {
       family,
@@ -35,6 +37,7 @@ export function profileForFamily(
       hasFuelStrategy: false,
       isTimedSession: true,
       aiMode: "none",
+      isOneShot: false,
     },
     "time-trial": {
       family,
@@ -45,6 +48,7 @@ export function profileForFamily(
       hasFuelStrategy: false,
       isTimedSession: false,
       aiMode: "none",
+      isOneShot: false,
     },
     unknown: {
       family,
@@ -55,6 +59,7 @@ export function profileForFamily(
       hasFuelStrategy: false,
       isTimedSession: false,
       aiMode: "none",
+      isOneShot: false,
     },
   };
   return { ...base[family], ...overrides };

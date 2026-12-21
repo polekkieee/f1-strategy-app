@@ -538,6 +538,11 @@ export interface DashAlert {
 export function buildAlerts(race: DashRaceInput): DashAlert[] {
   const alerts: DashAlert[] = [];
   const family = race.sessionProfile?.family ?? "unknown";
+  if (family === "qualifying" && race.sessionProfile?.isOneShot) {
+    // One-shot: single flying lap. No run-window or last-chance
+    // alerts — there is no window and no second chance to manage.
+    return alerts;
+  }
   if (family === "qualifying") {
     const rain = (race.weatherForecast ?? []).find(
       (f) => f.RainPercentage >= 30 && f.TimeOffsetMinutes <= 10
@@ -646,6 +651,13 @@ export function buildQuali(race: DashRaceInput, hasData: boolean): QualiData {
       marginText = race.bestLapTime > 0 ? "WAITING FOR TIMES" : "NO TIME SET";
     }
   }
+  const oneShot = race.sessionProfile?.isOneShot ?? false;
+  if (oneShot) {
+    // No cut, no sets to manage, no traffic window: one lap.
+    cutText = "ONE FLYING LAP";
+    marginText = race.bestLapTime > 0 ? "TIME SET" : "NO TIME SET";
+    marginTone = race.bestLapTime > 0 ? "good" : "neutral";
+  }
   const sets = race.availableTires ?? [];
   const softSets = sets.filter((t) =>
     (t.visualCompound || "").toLowerCase().includes("soft")
@@ -666,12 +678,18 @@ export function buildQuali(race: DashRaceInput, hasData: boolean): QualiData {
     cutText,
     marginText,
     marginTone,
-    trafficText: hasData ? `${race.carsOnFlyingLap ?? 0} ON FLYING LAPS` : "—",
-    setsText: hasData
-      ? sets.length > 0
-        ? `${sets.length} SETS LEFT${softSets > 0 ? ` · ${softSets} SOFT` : ""}`
-        : "NO SETS LEFT"
-      : "—",
+    trafficText: oneShot
+      ? "SINGLE RUN"
+      : hasData
+        ? `${race.carsOnFlyingLap ?? 0} ON FLYING LAPS`
+        : "—",
+    setsText: oneShot
+      ? "—"
+      : hasData
+        ? sets.length > 0
+          ? `${sets.length} SETS LEFT${softSets > 0 ? ` · ${softSets} SOFT` : ""}`
+          : "NO SETS LEFT"
+        : "—",
   };
 }
 
@@ -721,7 +739,18 @@ export interface PromptDef {
 }
 
 /** Prompts per family: never ask what the session cannot answer. */
-export function promptsForFamily(family: SessionFamily): PromptDef[] {
+export function promptsForFamily(
+  family: SessionFamily,
+  isOneShot = false
+): PromptDef[] {
+  if (family === "qualifying" && isOneShot) {
+    // Single flying lap: nothing to plan. Only calm deterministic
+    // info prompts, like practice/TT.
+    return [
+      { key: "TYRE_STATUS", label: "TYRES?", hint: "wear and temperature" },
+      { key: "WEATHER", label: "WEATHER?", hint: "rain timing" },
+    ];
+  }
   switch (family) {
     case "race":
       return [
@@ -823,7 +852,9 @@ export function buildCalmVerdict(
         : "TIME TRIAL"
       : family === "practice"
         ? "PRACTICE"
-        : "NO SESSION";
+        : family === "qualifying"
+          ? "ONE-SHOT QUALI"
+          : "NO SESSION";
   return {
     state: "none",
     headline,
@@ -836,7 +867,9 @@ export function buildCalmVerdict(
           : "Set a lap to see your delta"
         : family === "practice"
           ? "Long-run pace and tyre wear"
-          : "The game sends little data in menus — start the formation lap",
+          : family === "qualifying"
+            ? "One flying lap — no strategy, just send it"
+            : "The game sends little data in menus — start the formation lap",
     metaText: "",
     outdated: false,
     urgent: false,
@@ -974,7 +1007,10 @@ export function buildDashData(
   const data: DashData = {
     family,
     racePhase: race.racePhase ?? "waiting",
-    prompts: promptsForFamily(gridState ? "race" : family),
+    prompts: promptsForFamily(
+      gridState ? "race" : family,
+      race.sessionProfile?.isOneShot ?? false
+    ),
     quali: buildQuali(race, hasData),
     sectors: buildSectors(race, hasData),
     connection,
@@ -1020,7 +1056,7 @@ export function buildDashData(
               race.isConnected,
               now
             )
-          : family === "qualifying"
+          : family === "qualifying" && !race.sessionProfile?.isOneShot
             ? buildQualiVerdict(strategy, race.isConnected, now)
             : buildCalmVerdict(family, race, hasData),
     pace: buildPace(
