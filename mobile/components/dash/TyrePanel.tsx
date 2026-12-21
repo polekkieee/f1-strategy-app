@@ -6,13 +6,7 @@ import {
   getTyreWearColor,
   formatTyreWear,
 } from "../../utils/tyre";
-import {
-  palette,
-  radii,
-  spacing,
-  tabularNums,
-  type as typeScale,
-} from "../../ui/theme";
+import { palette, radii, spacing, tabularNums } from "../../ui/theme";
 import { CompoundChipView, PanelView } from "./Panel";
 
 /**
@@ -45,6 +39,13 @@ function TempIndication({
   );
 }
 
+const CORNER_NAMES: Record<TyreCorner["label"], string> = {
+  LF: "Left front",
+  RF: "Right front",
+  LR: "Left rear",
+  RR: "Right rear",
+};
+
 export function TyreCornerView({
   corner,
   hasData,
@@ -59,10 +60,10 @@ export function TyreCornerView({
     <View
       accessibilityLabel={
         hasData
-          ? `${corner.label} tyre ${formatTyreWear(corner.wear)} worn, ` +
+          ? `${CORNER_NAMES[corner.label]} tyre ${formatTyreWear(corner.wear)} worn, ` +
             `surface ${Math.round(corner.surfaceTemp || 0)} degrees, ` +
             `carcass ${Math.round(corner.innerTemp || 0)} degrees`
-          : `${corner.label} tyre, no data`
+          : `${CORNER_NAMES[corner.label]} tyre, no data`
       }
       style={[
         s.corner,
@@ -70,12 +71,6 @@ export function TyreCornerView({
         corner.isWorst && { borderColor: wearColor, borderWidth: 1.5 },
       ]}
     >
-      <View style={s.cornerHead}>
-        <Text style={s.cornerLabel} numberOfLines={1}>
-          {corner.label}
-        </Text>
-        <TempIndication corner={corner} hasData={hasData} />
-      </View>
       <Text
         style={[
           s.wear,
@@ -87,6 +82,7 @@ export function TyreCornerView({
       >
         {hasData ? formatTyreWear(corner.wear) : "—"}
       </Text>
+      <TempIndication corner={corner} hasData={hasData} />
     </View>
   );
 }
@@ -99,7 +95,10 @@ export interface TyrePanelViewProps {
 /**
  * Right zone (top), radicaal rustig: compound chip + stint age, then the
  * 2×2 wear grid with the worst corner ringed and biggest. No header,
- * no WORST row, no temperature label rows.
+ * no WORST row, no temperature label rows, no LF/RF/LR/RR corner
+ * labels: position in the 2×2 is the corner, wear % and the temp
+ * indication sit centred in each box. Full corner names live on in
+ * the accessibility labels.
  */
 export function TyrePanelView({ tyres, compact = false }: TyrePanelViewProps) {
   return (
@@ -167,20 +166,11 @@ const s = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.sm,
     justifyContent: "center",
+    alignItems: "center",
     gap: spacing.xxs,
   },
   cornerCompact: {
     paddingVertical: spacing.xs,
-  },
-  cornerHead: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: spacing.xs,
-  },
-  cornerLabel: {
-    ...typeScale.labelCompact,
-    color: palette.muted,
   },
   tempDot: {
     width: 8,
@@ -192,11 +182,13 @@ const s = StyleSheet.create({
     fontSize: 12,
     fontWeight: "900",
     flexShrink: 1,
+    textAlign: "center",
     ...tabularNums,
   },
   wear: {
     fontSize: 22,
     fontWeight: "900",
+    textAlign: "center",
     ...tabularNums,
   },
   wearCompact: {

@@ -60,9 +60,36 @@ describe("TyrePanelView presentation", () => {
     );
     assert.ok(texts.includes("72%"), "worst wear in grid");
 
+    // no corner labels: position in the 2x2 is the corner
     for (const label of ["LF", "RF", "LR", "RR"]) {
-      assert.ok(texts.includes(label), `corner ${label}`);
+      assert.ok(!texts.includes(label), `no corner label ${label}`);
     }
+    // full corner names survive in accessibility labels
+    const a11y = collectNodes(node)
+      .map((n) => n.props?.accessibilityLabel)
+      .filter(Boolean);
+    for (const name of [
+      "Left front",
+      "Right front",
+      "Left rear",
+      "Right rear",
+    ]) {
+      assert.ok(
+        a11y.some((a: string) => a.startsWith(`${name} tyre`)),
+        `a11y corner name ${name}`
+      );
+    }
+    // wear and temp centred in each box
+    const cornerStyles = styleObjects(collectNodes(node)).filter(
+      (s) => s.height === "48%"
+    );
+    assert.equal(cornerStyles.length, 4);
+    assert.ok(
+      cornerStyles.every(
+        (s) => s.alignItems === "center" && s.justifyContent === "center"
+      ),
+      "corner content centred"
+    );
     for (const wear of ["15%", "18%", "24%"]) {
       assert.ok(texts.includes(wear), `wear ${wear}`);
     }
