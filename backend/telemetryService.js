@@ -5,6 +5,7 @@ import { raceStore, resetState } from "./raceStateStore.js";
 import { sessionProfileForTypeId } from "./sessionProfile.js";
 import { computeRejoinProjection } from "./rejoinTraffic.js";
 import { deriveRacePhase } from "./racePhase.js";
+import { computeQualiRun } from "./qualiRunCalculator.js";
 
 const { PACKET_IDS } = F1_25_CONSTANTS;
 
@@ -908,6 +909,13 @@ function dispatchPacket(state, packet) {
     state.packetCount = (state.packetCount ?? 0) + 1;
   }
   state.racePhase = deriveRacePhase(state);
+  // Run timing is a pure function of current state + learned circuit
+  // constants; recompute per packet so the RUN? answer and any future
+  // proactive "margin gone" trigger never read a stale slack.
+  state.qualiRun =
+    state.sessionProfile?.family === "qualifying"
+      ? computeQualiRun(state, state.circuitConstants ?? {})
+      : null;
   return state;
 }
 

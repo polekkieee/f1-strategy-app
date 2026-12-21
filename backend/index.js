@@ -14,6 +14,9 @@ import {
 import { createTriggerEngine, DEFAULT_TRIGGER_SETTINGS } from "./aiTriggers.js";
 import { raceStore } from "./raceStateStore.js";
 import { createAdviceLogger } from "./adviceLog.js";
+import { createCircuitConstantLearner } from "./circuitConstants.js";
+import fs from "node:fs";
+import path from "node:path";
 
 // Create Express app and HTTP server
 const app = express();
@@ -68,6 +71,20 @@ const triggerEngine = createTriggerEngine();
 // override with PITAI_LOG_DIR). Basis for evals and user records;
 // nothing leaves this machine.
 const adviceLogger = createAdviceLogger();
+// Learned per-circuit constants (pit entry/exit, pit-lane time, garage
+// overhead) persist next to the advice log; measured beats assumed.
+const circuitConstantsFile = path.join(
+  path.dirname(adviceLogger.filePath),
+  "circuit-constants.json"
+);
+let circuitLearner;
+try {
+  circuitLearner = createCircuitConstantLearner(
+    JSON.parse(fs.readFileSync(circuitConstantsFile, "utf8"))
+  );
+} catch {
+  circuitLearner = createCircuitConstantLearner();
+}
 let lastTelemetryAt = 0;
 
 async function runAiAdvice(snapshot) {
@@ -195,6 +212,33 @@ try {
     // Override/followed detection for the last advice; cheap and
     // self-limiting (resolves once, then pending is cleared).
     adviceLogger.observeState(raceStore.state);
+    if (circuitLearner.observe(raceStore.state)) {
+      try {
+        fs.mkdirSync(path.dirname(circuitConstantsFile), { recursive: true });
+        fs.writeFileSync(
+          circuitConstantsFile,
+          JSON.stringify(circuitLearner.serialize()),
+          "utf8"
+        );
+      } catch {
+        // Learning is best-effort; a full disk must not break the race.
+      }
+    }
+    // Inject learned constants for the current track (also on session
+    // start, before any new stop teaches anything).
+    const learned = circuitLearner.constantsFor(raceStore.state.trackName);
+    if (
+      JSON.stringify(learned) !==
+      JSON.stringify(raceStore.state.circuitConstants)
+    ) {
+      // Mutating inside the subscribe callback would recurse; queue it
+      // after this notification settles.
+      queueMicrotask(() =>
+        raceStore.mutate((state) => {
+          state.circuitConstants = circuitLearner.constantsFor(state.trackName);
+        })
+      );
+    }
   });
 
   // Deterministic AI triggers, evaluated on the broadcast cadence.

@@ -41,6 +41,7 @@ const race: HudVariantRaceInput = {
   availableTires: [],
   bestLapTime: 107,
   rejoinProjection: null,
+  qualiRun: null,
   totalLaps: 44,
   numPitStopsTaken: 1,
 };
@@ -176,6 +177,7 @@ describe("buildPromptMessage", () => {
       "CROSSOVER",
       "REJOIN",
       "OUT_NOW",
+      "RUN",
       "TRAFFIC",
       "TYRES_LEFT",
       "WEATHER",
@@ -193,5 +195,26 @@ describe("buildPromptMessage", () => {
       true
     );
     assert.match(early, /Too early to box/);
+  });
+
+  it("RUN? speaks the backend calculator banner verbatim", () => {
+    const msg = buildPromptMessage(
+      "RUN",
+      {
+        ...race,
+        qualiRun: {
+          available: true,
+          reason: null,
+          zone: "green",
+          slackSeconds: 38,
+          neededSeconds: 180,
+          banner: "RUN OK — 38s slack, box now.",
+        },
+      },
+      null,
+      true
+    );
+    assert.match(msg, /RUN OK — 38s slack, box now/);
+    assert.match(buildPromptMessage("RUN", race, null, true), /No run timing/);
   });
 });

@@ -159,3 +159,27 @@ fake zero. `GET /health` shows whether the new fields are moving
 (track length, lap distance, participants, lobby settings, flashback
 count). This is the fundament for the quali run-timing calculator
 and, later, voice conversation.
+
+## Quali run timing (voice-engineer phase B)
+
+"Do I still have time to pit for tyres/fuel and start another flying
+lap?" is answered deterministically by `backend/qualiRunCalculator.js`,
+counting backwards from the flag: rest of the in-lap (from track
+position to pit entry) + pit lane in + garage/menu + pit lane out +
+out-lap + an explicit 10s margin, versus `sessionTimeLeft`. The result
+is a zone, not a binary: green (box now, slack named), amber (only if
+you box this lap), red (window missed — with the cool-lap + push
+alternative on the current set computed alongside, plus cut context
+and fresh sets left). In the garage it answers with the latest
+departure time instead. The dash shows it as the **RUN?** prompt in
+qualifying; the banner is radio-short (max ~12 words) so a future
+voice intent can speak it verbatim.
+
+Circuit constants (pit entry/exit positions, pit-lane time, garage
+overhead, fuel burn) are learned from the driver's own stops by
+`backend/circuitConstants.js` and persisted next to the advice log
+(`backend/logs/circuit-constants.json`). Every constant carries
+provenance — `measured` with a sample count, or the labelled global
+assumption — and the result reports its weakest term, so an answer
+based on assumed pit-lane time never sounds measured. A stop that
+gets flashback-rewound teaches nothing.

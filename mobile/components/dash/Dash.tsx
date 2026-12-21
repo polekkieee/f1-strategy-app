@@ -290,6 +290,7 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
       airTemperature: s.airTemperature,
       packetCount: s.packetCount,
       gamePaused: s.gamePaused,
+      qualiRun: s.qualiRun,
       isConnected: s.isConnected,
       lastUpdateMs: s.lastUpdateMs,
     }))
