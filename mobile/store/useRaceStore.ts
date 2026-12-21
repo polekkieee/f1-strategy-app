@@ -198,6 +198,22 @@ export interface RaceState {
     frameIdentifier: number | null;
   } | null;
   penaltiesResyncPending: boolean;
+  qualiRun: QualiRun | null;
+  circuitConstants: Record<string, unknown>;
+}
+
+/** Backend quali run-timing result (backend/qualiRunCalculator.js). */
+export interface QualiRun {
+  available: boolean;
+  reason: string | null;
+  zone: "green" | "amber" | "red" | null;
+  slackSeconds: number | null;
+  neededSeconds: number | null;
+  banner: string;
+  recommendation?: string;
+  weakestProvenance?: "measured" | "seed" | "assumed";
+  setsLeft?: number;
+  freshSetsLeft?: number;
 }
 
 export interface MarshalZone {
@@ -376,6 +392,8 @@ export const initialRaceState: RaceState = {
   flashbackCount: 0,
   lastFlashback: null,
   penaltiesResyncPending: false,
+  qualiRun: null,
+  circuitConstants: {},
 };
 
 interface RaceStore extends RaceState {

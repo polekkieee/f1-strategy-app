@@ -709,6 +709,7 @@ export type PromptKey =
   | "CROSSOVER"
   | "REJOIN"
   | "OUT_NOW"
+  | "RUN"
   | "TRAFFIC"
   | "TYRES_LEFT"
   | "WEATHER";
@@ -731,7 +732,7 @@ export function promptsForFamily(family: SessionFamily): PromptDef[] {
       ];
     case "qualifying":
       return [
-        { key: "OUT_NOW", label: "OUT NOW?", hint: "run timing" },
+        { key: "RUN", label: "RUN?", hint: "time for another run" },
         { key: "TRAFFIC", label: "TRAFFIC?", hint: "cars on flying laps" },
         { key: "TYRES_LEFT", label: "TYRES LEFT?", hint: "sets remaining" },
         { key: "WEATHER", label: "WEATHER?", hint: "rain timing" },

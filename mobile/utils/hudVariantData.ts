@@ -45,6 +45,7 @@ export type HudVariantRaceInput = Pick<
   | "availableTires"
   | "bestLapTime"
   | "rejoinProjection"
+  | "qualiRun"
   | "totalLaps"
   | "numPitStopsTaken"
 >;
@@ -139,6 +140,12 @@ export function buildPromptMessage(
       return qualiAdvice
         ? `📻 "${qualiAdvice.action.replace(/_/g, " ")}${qualiAdvice.inMinutes > 0 ? ` in ${qualiAdvice.inMinutes} min` : ""}."`
         : `📻 "No run plan yet. ${formatClock(race.sessionTimeLeft)} left."`;
+    }
+    case "RUN": {
+      // Deterministic backend calculator; banner is already radio-short.
+      return race.qualiRun
+        ? `📻 "${race.qualiRun.banner}"`
+        : '📻 "No run timing yet."';
     }
     case "TRAFFIC": {
       const cars = race.carsOnFlyingLap ?? 0;

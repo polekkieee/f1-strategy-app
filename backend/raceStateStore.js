@@ -149,6 +149,12 @@ export function createInitialState() {
     flashbackCount: 0,
     lastFlashback: null, // { sessionTime, frameIdentifier }
     penaltiesResyncPending: false,
+    // Quali run-timing calculator result (qualiRunCalculator.js),
+    // null outside qualifying. circuitConstants holds the learned
+    // per-circuit constants for the current track (circuitConstants.js,
+    // injected by index.js; {} = nothing measured yet).
+    qualiRun: null,
+    circuitConstants: {},
   };
 }
 

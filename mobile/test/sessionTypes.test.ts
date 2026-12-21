@@ -121,7 +121,7 @@ describe("dash per session family", () => {
     );
     assert.deepEqual(
       promptsForFamily("qualifying").map((p) => p.label),
-      ["OUT NOW?", "TRAFFIC?", "TYRES LEFT?", "WEATHER?"]
+      ["RUN?", "TRAFFIC?", "TYRES LEFT?", "WEATHER?"]
     );
     assert.deepEqual(
       promptsForFamily("time-trial").map((p) => p.label),
