@@ -85,6 +85,70 @@ export function createInitialState() {
     // session clock is frozen pre-start (timestamp stays 0).
     packetCount: 0,
     gamePaused: false, // Session m_gamePaused (network only, spec p.4)
+    // --- Voice-engineer phase A: telemetry completeness ---
+    // Unknown stays unknown: null / [] until a packet actually carries
+    // the value, never a fake zero presented as a measurement.
+    trackLength: null, // m_trackLength, metres
+    sector2StartDistance: null, // m_sector2LapDistanceStart, metres
+    sector3StartDistance: null, // m_sector3LapDistanceStart, metres
+    pitSpeedLimitKmh: null, // m_pitSpeedLimit
+    marshalZones: [], // [{ startFraction, flag }] flag: -1 unknown, 0 none, 1 green, 2 blue, 3 yellow
+    weekendStructure: [], // session type names, e.g. ["Practice 1", "Qualifying 1", "Race"]
+    sessionLengthCode: null, // m_sessionLength
+    ruleSetCode: null, // m_ruleSet
+    gameModeCode: null, // m_gameMode
+    formulaCode: null, // m_formula
+    aiDifficulty: null, // m_aiDifficulty 0-110
+    networkGame: null, // m_networkGame: true online, false offline
+    equalCarPerformance: null,
+    safetyCarPeriods: null, // m_numSafetyCarPeriods
+    virtualSafetyCarPeriods: null,
+    redFlagPeriods: null,
+    // Lobby settings of THIS session: advice must match the rules that
+    // are actually switched on. Raw codes, null until Session arrives.
+    lobbySettings: null,
+    // Player track position / lap timing (LapData)
+    lapDistance: null, // m_lapDistance, metres (can be negative pre-line)
+    totalDistance: null, // m_totalDistance, metres
+    currentLapTimeMs: null, // m_currentLapTimeInMS
+    safetyCarDelta: null, // m_safetyCarDelta, seconds (VSC/SC delta)
+    totalWarnings: null,
+    cornerCuttingWarnings: null,
+    unservedDriveThroughPens: null,
+    unservedStopGoPens: null,
+    pitLaneTimerActive: false,
+    pitLaneTimeInLaneMs: null, // measured time in pit lane this stop
+    pitStopTimerMs: null, // measured stationary stop time
+    pitStopShouldServePen: null, // game says: serve penalty at this stop
+    speedTrapFastestKmh: null,
+    // Player car status (CarStatus)
+    fuelInTankKg: null, // m_fuelInTank
+    fuelCapacityKg: null,
+    fuelMixCode: null, // 0 lean, 1 standard, 2 rich, 3 max
+    drsAllowed: null, // m_drsAllowed
+    drsActivationDistanceM: null, // 0 = not available, >0 = in X metres
+    fiaFlagCode: null, // m_vehicleFiaFlags: -1 unknown, 0 none, 1 green, 2 blue, 3 yellow
+    ersHarvestedMgukJ: null,
+    ersHarvestedMguhJ: null,
+    ersDeployedThisLapJ: null,
+    pitLimiterOn: null,
+    tractionControlCode: null,
+    antiLockBrakesOn: null,
+    frontBrakeBiasPercent: null,
+    // Participants packet: rival names for the engineer ("undercut Alonso")
+    participants: [], // [{ carIndex, name, teamName, aiControlled, raceNumber }]
+    // Event-derived session facts
+    redFlagActive: false, // RDFL received, cleared on SSTA/new session
+    chequeredFlag: false, // CHQF received
+    drsEnabled: null, // DRSE/DRSD, null = game has not said
+    safetyCarEvent: null, // last SCAR { typeCode, eventCode }
+    fastestLapEvent: null, // last FTLP { carIndex, lapTimeSeconds }
+    lastCollision: null, // last COLL { carIndexA, carIndexB }
+    // Flashback: time rewound. Open advice/penalty assumptions from the
+    // rewound timeline are void; LapData re-syncs the truth afterwards.
+    flashbackCount: 0,
+    lastFlashback: null, // { sessionTime, frameIdentifier }
+    penaltiesResyncPending: false,
   };
 }
 

@@ -202,6 +202,8 @@ describe("processPacket - Additional F1 24/25 Packet Fixtures", () => {
         wear: 0,
         lapsLeft: 25,
         usableLife: 22,
+        lapDeltaTimeMs: 0,
+        recommendedSessionCode: 15,
       },
     ]);
   });

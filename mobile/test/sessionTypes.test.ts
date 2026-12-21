@@ -6,6 +6,7 @@ import {
   type DashRaceInput,
   type StrategyInput,
 } from "../utils/dashData";
+import { initialRaceState } from "../store/useRaceStore";
 import { profileForFamily } from "../utils/sessionProfile";
 import { buildPromptMessage } from "../utils/hudVariantData";
 import {
@@ -19,6 +20,7 @@ const NOW = 1_700_000_000_000;
 
 function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
   return {
+    ...initialRaceState,
     timestamp: 1,
     sessionStatus: "active",
     sessionUID: "uid-1",

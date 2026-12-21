@@ -12,6 +12,7 @@ import {
   dashTier,
   type DashRaceInput,
 } from "../utils/dashData";
+import { initialRaceState } from "../store/useRaceStore";
 import { profileForFamily } from "../utils/sessionProfile";
 import { compoundLetter, contrastRatio, palette } from "../ui/theme";
 import { triggerPromptHaptic } from "../services/haptics";
@@ -21,6 +22,7 @@ const NOW = 1_700_000_000_000;
 
 function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
   return {
+    ...initialRaceState,
     timestamp: 1,
     sessionStatus: "active",
     sessionUID: "",

@@ -55,6 +55,11 @@ export function summarizeAdviceContext(state = {}) {
     safetyCarStatus: state.safetyCarStatus ?? "",
     bestLapTime: num(state.bestLapTime),
     lastLapTime: num(state.lastLapTime),
+    lapDistance: num(state.lapDistance),
+    trackLength: num(state.trackLength),
+    fuelInTankKg: num(state.fuelInTankKg),
+    pitLaneTimeInLaneMs: num(state.pitLaneTimeInLaneMs),
+    flashbackCount: num(state.flashbackCount) ?? 0,
   };
 }
 
@@ -137,6 +142,7 @@ export function createAdviceLogger({
     write(entry);
     if (summary.kind === "race") {
       pending = {
+        flashbackCountAtAdvice: context.flashbackCount,
         sessionUID: context.sessionUID,
         lapToBox: summary.lapToBox,
         generatedAtLap: context.currentLap,
@@ -157,6 +163,25 @@ export function createAdviceLogger({
     if (pending.sessionUID && sessionUID && pending.sessionUID !== sessionUID) {
       pending = null; // new session: old advice is moot, not an override
       return null;
+    }
+    if (
+      (num(state.flashbackCount) ?? 0) > (pending.flashbackCountAtAdvice ?? 0)
+    ) {
+      // The timeline the advice was given in no longer exists: void,
+      // never followed/overridden. This also feeds circuit-constant
+      // learning later: stops in a rewound timeline do not count.
+      const entry = {
+        type: "outcome",
+        at: new Date(now()).toISOString(),
+        outcome: "void-flashback",
+        adviceLapToBox: pending.lapToBox,
+        adviceGeneratedAtLap: pending.generatedAtLap,
+        explanation: pending.explanation,
+        context: summarizeAdviceContext(state),
+      };
+      write(entry);
+      pending = null;
+      return entry;
     }
     const lap = num(state.currentLap);
     const stops = num(state.numPitStopsTaken);
