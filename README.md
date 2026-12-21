@@ -124,3 +124,18 @@ GOOD or BAD calls — stored as a `feedback` entry. This log is the
 basis for later evals and per-driver records (wear per circuit and
 compound, typical pace); `GET /health` shows the log path and how
 many entries this backend run wrote.
+
+## Damage & penalty maths
+
+Damage and penalties are quantified deterministically in
+`backend/damagePenalty.js` instead of shown as bare signals. Damage
+loss per lap comes from the measured pace drop when real laps exist,
+otherwise from a labelled assumption table per component; the prompt
+carries the cost to the finish versus the assumed pit loss and a
+deterministic call (box now / stay out until the window / stay out).
+If carrying the damage to the flag clearly costs more than stopping,
+a "no stop" AI plan is overridden with the number in the explanation.
+Irreparable faults never justify a stop on their own. Time penalties
+get a plan too: serve at a coming stop when one is still owed,
+otherwise the gap behind at the flag must cover the seconds, with
+the shortfall named.

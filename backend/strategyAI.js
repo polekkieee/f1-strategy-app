@@ -14,6 +14,10 @@ import {
   computeRejoinProjection,
   formatRejoinSummary,
 } from "./rejoinTraffic.js";
+import {
+  deriveDamageAdvice,
+  formatDamagePenaltyContext,
+} from "./damagePenalty.js";
 
 export { STRATEGY_GUARDRAIL_CONFIG };
 
@@ -130,6 +134,7 @@ Rules:
 - A slick compound (Soft/Medium/Hard) is never the answer to rain; rain means Inter/Wet or staying out.
 - Do not stop immediately on fresh tyres without another reason; a planned future stop is fine.
 - Weigh the assumed pit loss against the laps remaining: a stop that cannot be earned back is wrong.
+- Weigh damage and penalty numbers when given: if damage costs more to the finish than the assumed pit loss, stopping to repair is right even on fresh tyres; if a penalty can be served at a coming stop, do not rush a stop just for the penalty. Name the number in the explanation when it drives the call (e.g. "damage 0.4s/lap").
 - Weigh rejoin traffic: boxing into a train can cost more than waiting 1-3 laps for clean air, and boxing into clean air or an undercut window is a reason to stop early. Name it in the explanation when it drives the call (e.g. "clean air now", "avoid train, wait").
 - explanation: at most 8 words (e.g. "undercut ahead", "rain in 5 min").
 - confidence: low when data is sparse (few laps completed), high when the data clearly supports the call.`;
@@ -341,6 +346,7 @@ Available tyre sets: ${formatTyreSets(s.availableTires)}
 Fuel margin: ${margin >= 0 ? "+" : ""}${fmt(margin)} laps (positive = surplus, negative = will run short)
 ERS: ${fmt(Math.min(100, (s.ersStorage / ERS_MAX_JOULES) * 100), 0)}% charged
 Damage: ${s.carDamage?.length ? s.carDamage.join(", ") : "none"}
+${formatDamagePenaltyContext(s) ?? "Damage/penalty cost: none"}.
 
 Weather now: ${s.weather} (forecast accuracy: ${s.forecastAccuracy || "unknown"})
 Forecast aligned to remaining race time: ${formatAlignedForecast(context)}
@@ -360,6 +366,22 @@ Penalties: ${s.totalPenaltySeconds}s added; ${s.playerPenalties?.length ? s.play
 function sanitize(plan, s) {
   if (!plan) throw new Error("AI returned no plan");
   const { plan: validated, violations } = validateRacePlan(plan, s);
+  // Deterministic damage call: when carrying the damage to the flag
+  // costs clearly more than stopping, a "no stop" plan is wrong even
+  // if it breaks no hard guardrail. Numbers, not vibes.
+  const damage = deriveDamageAdvice(s);
+  if (
+    damage?.recommendation === "box-now" &&
+    damage.lossSecondsPerLap !== null &&
+    (validated.lapToBox === 0 || validated.lapToBox > (s.currentLap || 1) + 1)
+  ) {
+    console.warn("Strategy AI plan overridden by damage cost maths");
+    return {
+      ...validated,
+      lapToBox: Math.max(1, s.currentLap || 1),
+      explanation: `damage ${damage.lossSecondsPerLap.toFixed(2)}s/lap, box now`,
+    };
+  }
   if (violations.length > 0) {
     console.warn(
       `Strategy AI plan rejected by guardrails: ${violations.join(", ")}`
