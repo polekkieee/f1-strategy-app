@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { sendAdviceFeedback } from "../services/strategyApi";
 import { LandscapeModal, LANDSCAPE_MODAL_ORIENTATIONS } from "./LandscapeModal";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { sheetPadding, ZERO_INSETS, type EdgeInsets } from "../utils/safeArea";
@@ -34,6 +36,9 @@ export interface PostRaceSummaryViewProps {
   trackName?: string;
   sessionType?: string;
   onClose: () => void;
+  /** one-tap feedback on the AI calls; omitted = no feedback row */
+  onFeedback?: (verdict: "good" | "bad") => void;
+  feedbackGiven?: "good" | "bad" | null;
   /** real device safe-area insets; sheet content padding derives from these */
   insets?: EdgeInsets;
 }
@@ -62,6 +67,8 @@ export function PostRaceSummaryView({
   trackName,
   sessionType,
   onClose,
+  onFeedback,
+  feedbackGiven = null,
   insets = ZERO_INSETS,
 }: PostRaceSummaryViewProps) {
   const posDisplay = position > 0 ? `P${position}` : "—";
@@ -138,6 +145,37 @@ export function PostRaceSummaryView({
               )}
             </View>
 
+            {/* One-tap feedback on the AI calls (local log only) */}
+            {onFeedback && (
+              <View style={s.feedbackBox}>
+                <Text style={s.sectionHeader}>WERE THE CALLS GOOD?</Text>
+                {feedbackGiven ? (
+                  <Text style={s.feedbackThanks}>
+                    {feedbackGiven === "good"
+                      ? "NOTED · GOOD CALLS"
+                      : "NOTED · BAD CALLS"}
+                  </Text>
+                ) : (
+                  <View style={s.feedbackRow}>
+                    <Pressable
+                      style={[s.feedbackBtn, s.feedbackGood]}
+                      onPress={() => onFeedback("good")}
+                      accessibilityLabel="Good calls"
+                    >
+                      <Text style={s.feedbackBtnText}>GOOD</Text>
+                    </Pressable>
+                    <Pressable
+                      style={[s.feedbackBtn, s.feedbackBad]}
+                      onPress={() => onFeedback("bad")}
+                      accessibilityLabel="Bad calls"
+                    >
+                      <Text style={s.feedbackBtnText}>BAD</Text>
+                    </Pressable>
+                  </View>
+                )}
+              </View>
+            )}
+
             {/* Final Tyre Degradation */}
             <View style={s.tyresSection}>
               <Text style={s.sectionHeader}>FINAL TYRE DEGRADATION</Text>
@@ -163,6 +201,10 @@ export function PostRaceSummaryView({
 
 export function PostRaceSummarySheet() {
   const insets = useSafeAreaInsets();
+  const [feedbackGiven, setFeedbackGiven] = useState<"good" | "bad" | null>(
+    null
+  );
+  const sessionUID = useRaceStore((s) => s.sessionUID);
   const isOpen = usePostRaceStore((s) => s.isSummaryOpen);
   const closeSummary = usePostRaceStore((s) => s.closeSummary);
 
@@ -197,6 +239,12 @@ export function PostRaceSummarySheet() {
       trackName={race.trackName}
       sessionType={race.sessionType}
       onClose={closeSummary}
+      feedbackGiven={feedbackGiven}
+      onFeedback={(verdict) => {
+        setFeedbackGiven(verdict);
+        // Fire-and-forget: feedback must never block the summary.
+        sendAdviceFeedback(verdict, sessionUID).catch(() => {});
+      }}
       insets={insets}
     />
   );
@@ -364,6 +412,35 @@ const s = StyleSheet.create({
     fontWeight: "800",
     marginTop: 2,
     ...tabularNums,
+  },
+  feedbackBox: {
+    marginBottom: 10,
+  },
+  feedbackRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  feedbackBtn: {
+    flex: 1,
+    borderWidth: 1.5,
+    borderRadius: radii.md,
+    paddingVertical: 10,
+    alignItems: "center",
+    backgroundColor: palette.bg,
+  },
+  feedbackGood: { borderColor: palette.good },
+  feedbackBad: { borderColor: palette.bad },
+  feedbackBtnText: {
+    color: palette.text,
+    fontSize: 13,
+    fontWeight: "900",
+    letterSpacing: 1,
+  },
+  feedbackThanks: {
+    color: palette.muted,
+    fontSize: 12,
+    fontWeight: "800",
+    letterSpacing: 0.8,
   },
   footer: {
     paddingTop: 8,

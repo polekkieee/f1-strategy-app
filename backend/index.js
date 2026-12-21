@@ -13,6 +13,7 @@ import {
 } from "./strategyAI.js";
 import { createTriggerEngine, DEFAULT_TRIGGER_SETTINGS } from "./aiTriggers.js";
 import { raceStore } from "./raceStateStore.js";
+import { createAdviceLogger } from "./adviceLog.js";
 
 // Create Express app and HTTP server
 const app = express();
@@ -33,6 +34,11 @@ app.get("/health", (req, res) => {
     // Grid/menu diagnosis: which packet types actually arrive, and
     // when the last Session/LapData packet landed. Open /health while
     // sitting on the grid to see whether the game is sending at all.
+    adviceLog: {
+      file: adviceLogger.filePath,
+      entriesWritten: adviceLogger.entriesWritten,
+      lastError: adviceLogger.lastError,
+    },
     telemetry: {
       ...getTelemetryDiagnostics(),
       racePhase: raceStore.state.racePhase,
@@ -51,6 +57,10 @@ let manualGeneration = 0;
 let lastManualAt = 0;
 const COOLDOWN_MS = 15000; // 15 seconds
 const triggerEngine = createTriggerEngine();
+// Local-only advice/feedback log (backend/logs/advice-log.jsonl,
+// override with PITAI_LOG_DIR). Basis for evals and user records;
+// nothing leaves this machine.
+const adviceLogger = createAdviceLogger();
 let lastTelemetryAt = 0;
 
 async function runAiAdvice(snapshot) {
@@ -81,6 +91,25 @@ app.post("/api/trigger-settings", (req, res) => {
   }
   triggerEngine.setSettings(clean);
   res.status(200).json({ status: "ok", triggers: triggerEngine.getSettings() });
+});
+
+// One-tap post-race feedback from the app: were the calls good or bad?
+app.post("/api/advice-feedback", (req, res) => {
+  const verdict = req.body?.verdict;
+  if (verdict !== "good" && verdict !== "bad") {
+    return res
+      .status(400)
+      .json({ error: "Expected { verdict: 'good' | 'bad' }" });
+  }
+  adviceLogger.recordFeedback({
+    verdict,
+    sessionUID:
+      typeof req.body?.sessionUID === "string"
+        ? req.body.sessionUID
+        : raceStore.state.sessionUID,
+    state: raceStore.state,
+  });
+  res.status(200).json({ status: "ok" });
 });
 
 app.post("/api/generate-strategy", async (req, res) => {
@@ -127,6 +156,7 @@ app.post("/api/generate-strategy", async (req, res) => {
   try {
     const snapshot = structuredClone(raceStore.state);
     const advice = await runAiAdvice(snapshot);
+    adviceLogger.recordAdvice({ source: "manual", advice, state: snapshot });
     res.status(200).json({ status: "ok", ...advice });
   } catch (error) {
     // Log the message only: provider errors can echo request details.
@@ -155,6 +185,9 @@ try {
   raceStore.subscribe(() => {
     dirty = true;
     lastTelemetryAt = Date.now();
+    // Override/followed detection for the last advice; cheap and
+    // self-limiting (resolves once, then pending is cleared).
+    adviceLogger.observeState(raceStore.state);
   });
 
   // Deterministic AI triggers, evaluated on the broadcast cadence.
@@ -174,6 +207,13 @@ try {
       .then((advice) => {
         // Manual GENERATE started while this ran: manual wins, drop ours.
         if (manualGeneration !== generationAtStart) return;
+        adviceLogger.recordAdvice({
+          source: "trigger",
+          trigger: trigger.key,
+          reason: trigger.reason,
+          advice,
+          state: snapshot,
+        });
         broadcast({
           type: "aiAdvice",
           payload: { ...advice, trigger: trigger.key, reason: trigger.reason },

@@ -337,4 +337,31 @@ describe("Post-Race Summary Sheet Component (Seam 2)", () => {
 
     detach();
   });
+  it("offers one-tap good/bad feedback on the AI calls", async () => {
+    const { PostRaceSummaryView } =
+      await import("../components/PostRaceSummarySheet");
+    const verdicts: string[] = [];
+    const node = PostRaceSummaryView({
+      isOpen: true,
+      position: 3,
+      currentLap: 18,
+      totalLaps: 18,
+      totalPenaltySeconds: 0,
+      tireWearLF: 40,
+      tireWearRF: 41,
+      tireWearLR: 38,
+      tireWearRR: 39,
+      onClose: () => {},
+      onFeedback: (v: "good" | "bad") => verdicts.push(v),
+    });
+    const texts = findTexts(node);
+    assert.ok(texts.some((t) => t.includes("WERE THE CALLS GOOD")));
+    const pressables = findPressables(node);
+    const good = pressables.find(
+      (x: any) => x.props?.accessibilityLabel === "Good calls"
+    );
+    assert.ok(good, "GOOD feedback button must exist");
+    good.props.onPress();
+    assert.deepEqual(verdicts, ["good"]);
+  });
 });

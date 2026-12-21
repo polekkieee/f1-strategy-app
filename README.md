@@ -108,3 +108,19 @@ move, the game is quiet in that menu and data starts with the
 formation lap; check the in-game UDP settings (enabled, broadcast or
 correct IP, port 20777, send rate, format 2025 — spec p.18) if even
 the formation lap stays silent.
+
+## Advice logging & feedback (local only)
+
+Every AI call — manual GENERATE and deterministic triggers — is
+appended as one JSON line to `backend/logs/advice-log.jsonl` on the
+driver's PC (override the folder with `PITAI_LOG_DIR`). Entries carry
+a context summary (session, lap, position, compound/wear, fuel,
+damage, penalty, weather) and the advice itself; never prompts or API
+keys, and nothing leaves the machine. When the driver ignores a
+"box on lap N" call and is still out two laps later, an `outcome:
+"overridden"` entry is logged; stopping inside the window logs
+`"followed"`. After the race, the post-race summary asks one tap —
+GOOD or BAD calls — stored as a `feedback` entry. This log is the
+basis for later evals and per-driver records (wear per circuit and
+compound, typical pace); `GET /health` shows the log path and how
+many entries this backend run wrote.

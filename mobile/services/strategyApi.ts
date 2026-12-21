@@ -19,3 +19,17 @@ export async function requestStrategy(
   if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
   return { kind: "ok", advice: AiAdviceSchema.parse(body) }; // validate, never trust
 }
+
+/** One-tap post-race feedback; stored locally by the backend only. */
+export async function sendAdviceFeedback(
+  verdict: "good" | "bad",
+  sessionUID: string,
+  fetchFn: typeof fetch = fetch
+): Promise<void> {
+  const res = await fetchFn(`${getHttpUrl()}/api/advice-feedback`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ verdict, sessionUID }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+}
