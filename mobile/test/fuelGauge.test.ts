@@ -82,8 +82,25 @@ describe("FuelErsPanelView presentation", () => {
     const fuelSizes = styleObjects(collectNodes(safe))
       .map((s) => s.fontSize)
       .filter((n) => typeof n === "number");
-    assert.ok(fuelSizes.includes(28), "fuel value at 28pt");
-    assert.ok(!fuelSizes.includes(32), "fuel value no longer 32pt");
+    assert.ok(fuelSizes.includes(22), "fuel value at 22pt, below tyre wear");
+    assert.ok(!fuelSizes.includes(28), "fuel value no longer 28pt");
+    // fuel value and gauge share one row (Sam 2026-12-23): fixed
+    // minimum text width so the narrower gauge never jumps sideways
+    const safeStyles = styleObjects(collectNodes(safe));
+    assert.ok(
+      safeStyles.some(
+        (s) => s.flexDirection === "row" && s.alignItems === "center"
+      ),
+      "fuel value + gauge in one centred row"
+    );
+    assert.ok(
+      safeStyles.some((s) => s.minWidth === 96 && s.flexShrink === 0),
+      "fuel text fixed minimum width"
+    );
+    assert.ok(
+      safeStyles.some((s) => s.flex === 1 && s.marginTop === 0),
+      "gauge flexes beside the text"
+    );
     const lowErs = render(1.8, 400_000);
     assert.ok(findTexts(lowErs).includes("10%"), "low ERS shows percentage");
     assert.ok(countTabularNums(collectNodes(neg)) >= 1, "tabular numerals");
@@ -101,7 +118,7 @@ describe("FuelErsPanelView presentation", () => {
     for (const tree of renders) {
       const heights = styleObjects(collectNodes(tree))
         .map((s) => s.height)
-        .filter((h) => h === 44);
+        .filter((h) => h === 36);
       assert.equal(heights.length, 1, "one fixed-height ERS lane");
       assert.ok(!findTexts(tree).includes("ERS"), "no ERS label text");
       for (const mode of ["NONE", "MEDIUM", "HOTLAP", "OVERTAKE"]) {

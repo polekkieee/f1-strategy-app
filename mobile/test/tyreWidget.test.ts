@@ -32,6 +32,18 @@ function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
   } as DashRaceInput;
 }
 
+/** Effective fontSize of each wear-% text, in render order. */
+function wearFontSizes(node: any): number[] {
+  return collectNodes(node)
+    .filter((n) => typeof n.children === "string" && n.children.endsWith("%"))
+    .map((n) => {
+      const styles = (Array.isArray(n.style) ? n.style : [n.style]).filter(
+        (s: any) => s && typeof s === "object" && typeof s.fontSize === "number"
+      );
+      return styles[styles.length - 1].fontSize;
+    });
+}
+
 function hasStyleColor(nodes: any[], target: string): boolean {
   return styleObjects(nodes).some(
     (s) =>
@@ -42,7 +54,7 @@ function hasStyleColor(nodes: any[], target: string): boolean {
 }
 
 describe("TyrePanelView presentation", () => {
-  it("no compound/age header by default, worst tyre big and 2×2 corners", () => {
+  it("no compound/age header by default, equal corners in a 2×2 grid", () => {
     const node = TyrePanelView({
       tyres: buildTyres(race(), true, true),
     });
@@ -66,9 +78,16 @@ describe("TyrePanelView presentation", () => {
     );
     assert.ok(
       !texts.some((t) => t.includes("WORST")),
-      "worst is ringed, not labelled"
+      "worst tyre not labelled"
     );
     assert.ok(texts.includes("72%"), "worst wear in grid");
+    // no visual focus on the worst tyre (Sam 2026-12-23): all four
+    // percentages the same size, no bigger font for the worst corner
+    assert.deepEqual(
+      wearFontSizes(node),
+      [28, 28, 28, 28],
+      "all wear percentages equal size"
+    );
 
     // no corner labels: position in the 2x2 is the corner
     for (const label of ["LF", "RF", "LR", "RR"]) {
@@ -89,12 +108,32 @@ describe("TyrePanelView presentation", () => {
         `a11y corner name ${name}`
       );
     }
-    // wear and temp centred in each box; corners flex inside two rows
+    // wear and temp on one row per box; corners flex inside two rows
     const cornerStyles = styleObjects(collectNodes(node)).filter(
-      (s) =>
-        s.overflow === "hidden" && s.flex === 1 && s.alignItems === "center"
+      (s) => s.flex === 1 && s.alignItems === "center" && s.borderWidth === 1
     );
+    assert.ok(
+      cornerStyles.every((s) => s.flexDirection === "row"),
+      "wear % and temp side by side, not stacked"
+    );
+    // fixed-width temp slot: percentage never shifts dot<->number
+    const tempSlots = styleObjects(collectNodes(node)).filter(
+      (s) => s.width === 36 && s.alignItems === "center"
+    );
+    assert.equal(tempSlots.length, 4, "reserved temp slot per corner");
     assert.equal(cornerStyles.length, 4);
+    // no highlighted ring on the worst corner (Sam 2026-12-23): all
+    // four corners share the same neutral border
+    assert.ok(
+      cornerStyles.every(
+        (s) => s.borderWidth === 1 && s.borderColor === palette.border
+      ),
+      "all corners same neutral border"
+    );
+    assert.ok(
+      !styleObjects(collectNodes(node)).some((s) => s.borderWidth === 1.5),
+      "no worst-tyre ring"
+    );
     assert.ok(
       cornerStyles.every(
         (s) => s.alignItems === "center" && s.justifyContent === "center"
@@ -151,7 +190,7 @@ describe("TyrePanelView presentation", () => {
     assert.ok(texts.includes("(C4) · 12 LAPS"), "actual grade + age");
   });
 
-  it("compact: flex rows, big wear, reserved temp row, nothing clipped", () => {
+  it("compact: flex rows, wear+temp one row, fixed temp slot, nothing clipped", () => {
     // Compact height budget (390pt landscape): two flex rows + gap fit
     // the panel exactly; wrapped 48% boxes + header overflowed it and
     // clipped the bottom corners and their temp indication.
@@ -161,32 +200,47 @@ describe("TyrePanelView presentation", () => {
     });
     const styles = styleObjects(collectNodes(node));
     const corners = styles.filter(
-      (s) =>
-        s.overflow === "hidden" && s.flex === 1 && s.alignItems === "center"
+      (s) => s.flex === 1 && s.alignItems === "center" && s.borderWidth === 1
     );
     assert.equal(corners.length, 4);
     assert.ok(corners.every((s) => s.minHeight === 0));
-    // wear % is the main info: big even in compact
+    assert.ok(
+      corners.every((s) => s.overflow !== "hidden"),
+      "corners never clip wear/temp"
+    );
+    // wear % is the main info: big even in compact, and all four
+    // corners equal — no bigger font for the worst tyre
     const wearSizes = styles
       .map((s) => s.fontSize)
       .filter((f) => typeof f === "number");
-    assert.ok(Math.max(...wearSizes) >= 27, "worst wear big in compact");
-    assert.ok(wearSizes.includes(24), "compact wear 24");
-    // temp indication always has a reserved, visible row: number at
-    // 14 or a 10pt dot, never squeezed out of the box
-    assert.ok(wearSizes.includes(14), "compact temp number 14");
-    assert.ok(
-      styles.some((s) => s.height === 18 && s.alignItems === "center") &&
-        styles.some((s) => s.height === 16),
-      "reserved temp row height (18, compact 16)"
+    assert.deepEqual(
+      wearFontSizes(node),
+      [24, 24, 24, 24],
+      "compact wear all equal, still above fuel 20"
     );
     assert.ok(
-      styles.some((s) => s.width === 10 && s.height === 10),
-      "in-window dot 10pt"
+      !wearSizes.includes(27) && !wearSizes.includes(31),
+      "no worst-tyre font size"
     );
-    // content budget per compact corner: wear line + gap + temp row +
-    // vertical padding stays within a ~48pt row
-    const content = 26 + 2 + 16 + 2 * 2;
-    assert.ok(content <= 48, `compact corner content ${content}pt fits row`);
+    // temp indication sits beside the percentage in a fixed-width
+    // slot (36, compact 32): dot and number swap without shifting it
+    assert.ok(wearSizes.includes(12), "compact temp number 12");
+    assert.ok(
+      styles.some((s) => s.width === 36 && s.alignItems === "center") &&
+        styles.some((s) => s.width === 32),
+      "reserved temp slot width (36, compact 32)"
+    );
+    assert.ok(
+      corners.every((s) => s.flexDirection === "row"),
+      "compact corners are single rows too"
+    );
+    assert.ok(
+      styles.some((s) => s.width === 9 && s.height === 9),
+      "in-window dot 9pt"
+    );
+    // content budget per compact corner: one row, so only the wear
+    // line + vertical padding count against the row height
+    const content = 26 + 2 * 2; // wear line + padding
+    assert.ok(content <= 36, `compact corner content ${content}pt fits row`);
   });
 });
