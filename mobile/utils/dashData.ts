@@ -536,6 +536,14 @@ export interface DashAlert {
   badge: string;
   text: string;
   assertive: boolean;
+  /**
+   * Material-change identity for the banner lane: an alert banner is
+   * news when it appears, then expires (see AlertOverlay). It only
+   * re-appears when this signature changes — rain arriving sooner or
+   * much likelier, the quali clock crossing a minute boundary, a new
+   * penalty — never because a number jittered by one unit.
+   */
+  signature: string;
 }
 
 export function buildAlerts(race: DashRaceInput): DashAlert[] {
@@ -557,6 +565,9 @@ export function buildAlerts(race: DashRaceInput): DashAlert[] {
         badge: "RAIN",
         text: `${rain.RainPercentage}% RAIN IN ${rain.TimeOffsetMinutes} MIN · RUN WINDOW CLOSING`,
         assertive: true,
+        // Material: rain a minute closer, or chance crossing a
+        // 10-point band. A 77% -> 78% jitter is not news again.
+        signature: `quali-rain:${rain.TimeOffsetMinutes}:${Math.floor(rain.RainPercentage / 10)}`,
       });
     }
     if (race.sessionTimeLeft > 0 && race.sessionTimeLeft <= 180) {
@@ -566,12 +577,16 @@ export function buildAlerts(race: DashRaceInput): DashAlert[] {
         badge: "CLOCK",
         text: `LAST CHANCE · ${formatClock(race.sessionTimeLeft)} LEFT`,
         assertive: true,
+        // Material at each minute boundary (3 -> 2 -> 1 min left),
+        // not every second the clock text ticks.
+        signature: `quali-last-chance:${Math.ceil(race.sessionTimeLeft / 60)}`,
       });
     }
     return alerts;
   }
   if (family !== "race") return alerts;
-  getActionablePenalties(race.playerPenalties).forEach((penalty, idx) => {
+  const actionablePenalties = getActionablePenalties(race.playerPenalties);
+  actionablePenalties.forEach((penalty, idx) => {
     const isStopAndGo = penalty.toLowerCase().includes("stop");
     alerts.push({
       key: `penalty-${idx}`,
@@ -581,6 +596,8 @@ export function buildAlerts(race: DashRaceInput): DashAlert[] {
         ? "STOP AND GO PENALTY · SERVE WITHIN 3 LAPS"
         : "DRIVE THROUGH PENALTY · SERVE WITHIN 3 LAPS",
       assertive: true,
+      // A second actionable penalty arriving is material news.
+      signature: `penalty:${idx}:${isStopAndGo ? "stop-go" : "drive-through"}:${actionablePenalties.length}`,
     });
   });
 
@@ -595,6 +612,7 @@ export function buildAlerts(race: DashRaceInput): DashAlert[] {
           ? "VIRTUAL SAFETY CAR · DELTA POSITIVE REQUIRED"
           : "SAFETY CAR · PACK FORMING · NO OVERTAKING",
       assertive: true,
+      signature: `safety-car:${scType}`,
     });
   }
 
@@ -605,6 +623,7 @@ export function buildAlerts(race: DashRaceInput): DashAlert[] {
       badge: "PIT",
       text: "PIT LANE · SPEED LIMITER ACTIVE",
       assertive: false,
+      signature: "pitting",
     });
   }
 
