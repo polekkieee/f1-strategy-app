@@ -267,6 +267,7 @@ export interface SessionAnalysis {
     compound: string | null;
     tyreAgeLaps: number | null;
     bestLapSeconds: number | null;
+    isPlayer?: boolean;
   }[];
   setup: {
     available: boolean;

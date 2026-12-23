@@ -175,10 +175,11 @@ function analyseStint(samples, totalLaps) {
       .filter((t) => t !== null);
     const rate = slope(wears);
     const currentWear = last.wear[c.key];
-    const horizon =
-      totalLaps > 0
-        ? Math.max(0, totalLaps - last.lap)
-        : ANALYSIS_CONFIG.assumedProjectionLaps;
+    // Never a 0-lap horizon: when the session lap count is unknown or
+    // already reached (practice), project over the assumed horizon and
+    // label it as an assumption wherever it is shown.
+    const lapsRemaining = totalLaps > last.lap ? totalLaps - last.lap : null;
+    const horizon = lapsRemaining ?? ANALYSIS_CONFIG.assumedProjectionLaps;
     return {
       key: c.key,
       label: c.label,
@@ -190,7 +191,7 @@ function analyseStint(samples, totalLaps) {
           ? round(Math.min(100, currentWear + rate * horizon), 1)
           : null,
       projectionHorizonLaps: horizon,
-      projectionAssumed: !(totalLaps > 0),
+      projectionAssumed: lapsRemaining === null,
       lapsToFullWear:
         rate !== null && rate > 0 && currentWear !== null
           ? round((100 - currentWear) / rate, 1)
@@ -295,36 +296,50 @@ export function computeSessionAnalysis(state, samples = []) {
       text: "Not enough completed laps yet for a stint analysis. Drive a few laps and come back in.",
     });
   } else {
-    for (const c of current.corners) {
-      if (
-        c.deviationFromMeanPercent !== null &&
-        c.deviationFromMeanPercent >=
-          ANALYSIS_CONFIG.wearDeviationCalloutPercent
-      ) {
-        conclusions.push({
-          kind: "tyre-wear-deviation",
-          corner: c.key,
-          text: `${cap(c.label)} wears ${c.deviationFromMeanPercent}% faster than the average corner (${c.wearRatePerLap}%/lap).`,
-          value: c.deviationFromMeanPercent,
-        });
-      }
-      if (c.tempInWindowPercent !== null && c.tempInWindowPercent < 50) {
-        conclusions.push({
-          kind: "tyre-temp-window",
-          corner: c.key,
-          text: `${cap(c.label)} surface temp was in the ${ANALYSIS_CONFIG.tempWindowC.min}–${ANALYSIS_CONFIG.tempWindowC.max}°C window only ${c.tempInWindowPercent}% of sampled laps (avg ${c.avgSurfaceTempC}°C).`,
-          value: c.tempInWindowPercent,
-        });
-      }
+    // At most three conclusions on the overview: the single biggest
+    // wear deviation, one summarised temp finding (not one per
+    // corner), then pace and fuel compete for the last slot. Detail
+    // per corner lives on the Tyres page.
+    const deviating = current.corners
+      .filter(
+        (c) =>
+          c.deviationFromMeanPercent !== null &&
+          c.deviationFromMeanPercent >=
+            ANALYSIS_CONFIG.wearDeviationCalloutPercent
+      )
+      .sort(
+        (a, b) => b.deviationFromMeanPercent - a.deviationFromMeanPercent
+      )[0];
+    if (deviating) {
+      conclusions.push({
+        kind: "tyre-wear-deviation",
+        corner: deviating.key,
+        text: `${cap(deviating.label)} wears ${deviating.deviationFromMeanPercent}% faster than the average corner (${deviating.wearRatePerLap}%/lap).`,
+        value: deviating.deviationFromMeanPercent,
+      });
+    }
+    const coldCorners = current.corners.filter(
+      (c) => c.tempInWindowPercent !== null && c.tempInWindowPercent < 50
+    );
+    if (coldCorners.length > 0) {
+      const worst = Math.min(...coldCorners.map((c) => c.tempInWindowPercent));
+      conclusions.push({
+        kind: "tyre-temp-window",
+        text:
+          coldCorners.length === 1
+            ? `${cap(coldCorners[0].label)} surface temp was in the ${ANALYSIS_CONFIG.tempWindowC.min}–${ANALYSIS_CONFIG.tempWindowC.max}°C window only ${coldCorners[0].tempInWindowPercent}% of sampled laps (avg ${coldCorners[0].avgSurfaceTempC}°C).`
+            : `${coldCorners.length} corners spent most sampled laps outside the ${ANALYSIS_CONFIG.tempWindowC.min}–${ANALYSIS_CONFIG.tempWindowC.max}°C surface-temp window (lowest in-window share ${worst}%).`,
+        value: worst,
+      });
     }
     if (current.pace.degradationSecondsPerLap !== null) {
       conclusions.push({
         kind: "pace-degradation",
-        text: `Pace is dropping ${current.pace.degradationSecondsPerLap}s per lap over this stint (best ${current.pace.bestLapSeconds}s, avg ${current.pace.avgLapSeconds}s).`,
+        text: `Pace is dropping ${current.pace.degradationSecondsPerLap}s per lap over this stint (best ${formatLapTime(current.pace.bestLapSeconds)}, avg ${formatLapTime(current.pace.avgLapSeconds)}).`,
         value: current.pace.degradationSecondsPerLap,
       });
     }
-    if (current.fuel.kgPerLap !== null) {
+    if (current.fuel.kgPerLap !== null && conclusions.length < 3) {
       conclusions.push({
         kind: "fuel-use",
         text: `Fuel use is ${current.fuel.kgPerLap} kg/lap; at this rate the tank covers about ${current.fuel.projectedLapsRemaining} more laps.`,
@@ -346,6 +361,7 @@ export function computeSessionAnalysis(state, samples = []) {
       compound: car.visualCompound || car.actualCompound || null,
       tyreAgeLaps: car.tyreAgeLaps ?? null,
       bestLapSeconds: round(state.gridBestLapTimes?.[car.carIndex] || null, 3),
+      isPlayer: car.isPlayer === true,
     }))
     .filter((car) => car.position !== null);
 
@@ -377,4 +393,14 @@ export function computeSessionAnalysis(state, samples = []) {
 
 function cap(s) {
   return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/** Lap times are always m:ss.mmm (Sam's rule), never decimal seconds. */
+export function formatLapTime(seconds) {
+  if (seconds === null || seconds === undefined || !(seconds > 0)) return "—";
+  const totalMs = Math.round(seconds * 1000);
+  const m = Math.floor(totalMs / 60000);
+  const s = Math.floor((totalMs % 60000) / 1000);
+  const ms = totalMs % 1000;
+  return `${m}:${String(s).padStart(2, "0")}.${String(ms).padStart(3, "0")}`;
 }

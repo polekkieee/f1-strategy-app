@@ -4,7 +4,10 @@ import { createElement } from "react";
 import {
   AnalysisContentView,
   ANALYSIS_PAGES,
+  chartPoints,
+  pageFromOffset,
 } from "../components/AnalysisSheet";
+import { formatLapTime } from "../utils/format";
 import { StatusStripView } from "../components/dash/StatusStrip";
 import { collectNodes } from "./jsxHelpers";
 import type { SessionAnalysis } from "../store/useRaceStore";
@@ -52,7 +55,24 @@ const analysis: SessionAnalysis = {
   conclusions: [{ kind: "fuel-use", text: "Fuel use is 1.8 kg/lap." }],
   sectorLossSeconds: [0.1, null, 0.2],
   bestSectorTimes: [30, 30, 30],
-  grid: [],
+  grid: [
+    {
+      position: 1,
+      name: "Hamilton",
+      compound: "Soft",
+      tyreAgeLaps: 4,
+      bestLapSeconds: 79.998,
+      isPlayer: false,
+    },
+    {
+      position: 2,
+      name: "Polak",
+      compound: "Medium",
+      tyreAgeLaps: 6,
+      bestLapSeconds: 80.5,
+      isPlayer: true,
+    },
+  ],
   setup: {
     available: false,
     known: {
@@ -82,7 +102,9 @@ describe("AnalysisSheet", () => {
     const all = texts(el).join(" | ");
     for (const page of ANALYSIS_PAGES) assert.ok(all.includes(page), page);
     assert.ok(all.includes("Fuel use is 1.8 kg/lap."));
-    assert.ok(all.includes("No grid comparison data"));
+    assert.ok(all.includes("Hamilton"));
+    assert.ok(all.includes("1:19.998"));
+    assert.ok(all.includes("Best lap"));
     assert.ok(all.includes("CLOSE"));
   });
 
@@ -117,5 +139,36 @@ describe("ANALYSE button visibility", () => {
       createElement(StatusStripView, { ...base, showAnalysis: false })
     );
     assert.ok(!hidden.includes("ANALYSE"));
+  });
+});
+
+describe("paging and indicator", () => {
+  it("pageFromOffset snaps and clamps to the page range", () => {
+    assert.equal(pageFromOffset(0, 700, 6), 0);
+    assert.equal(pageFromOffset(699, 700, 6), 1);
+    assert.equal(pageFromOffset(1400, 700, 6), 2);
+    assert.equal(pageFromOffset(99999, 700, 6), 5);
+    assert.equal(pageFromOffset(-50, 700, 6), 0);
+    assert.equal(pageFromOffset(100, 0, 6), 0);
+  });
+
+  it("chartPoints skips nulls and stays inside the box", () => {
+    const pts = chartPoints([10, null, 30], 300, 120);
+    assert.equal(pts.length, 2);
+    for (const p of pts) {
+      assert.ok(p.x >= 0 && p.x <= 300);
+      assert.ok(p.y >= 0 && p.y <= 120);
+    }
+    assert.deepEqual(chartPoints([null], 300, 120), []);
+  });
+});
+
+describe("formatLapTime", () => {
+  it("is always m:ss.mmm with rounding carry", () => {
+    assert.equal(formatLapTime(79.998), "1:19.998");
+    assert.equal(formatLapTime(79.9996), "1:20.000");
+    assert.equal(formatLapTime(90), "1:30.000");
+    assert.equal(formatLapTime(null), "--:--.---");
+    assert.equal(formatLapTime(0), "--:--.---");
   });
 });

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createInitialState } from "../raceStateStore.js";
 import {
   computeSessionAnalysis,
+  formatLapTime,
   updateSessionAnalysis,
 } from "../sessionAnalysis.js";
 
@@ -106,4 +107,40 @@ test("flashback drops samples from the rewound timeline", () => {
   assert.ok(
     state.sessionAnalysis.currentStint.lapsData.every((l) => l.lap < 3)
   );
+});
+
+test("projection horizon is never 0 laps", () => {
+  const state = createInitialState();
+  state.totalLaps = 5; // already reached by the last sample
+  const samples = [1, 2, 3, 4, 5].map((lap) => sample(lap));
+  const a = computeSessionAnalysis(state, samples);
+  for (const c of a.currentStint.corners) {
+    assert.ok(c.projectionHorizonLaps > 0, c.key);
+    assert.equal(c.projectionAssumed, true);
+  }
+});
+
+test("conclusions are capped at three with temps summarised once", () => {
+  const state = createInitialState();
+  state.totalLaps = 0;
+  const cold = { LF: 60, RF: 60, LR: 60, RR: 60 };
+  const samples = [1, 2, 3, 4, 5].map((lap) =>
+    sample(lap, { surfaceTempC: cold })
+  );
+  const a = computeSessionAnalysis(state, samples);
+  assert.ok(a.conclusions.length <= 3);
+  assert.equal(
+    a.conclusions.filter((c) => c.kind === "tyre-temp-window").length,
+    1
+  );
+  const pace = a.conclusions.find((c) => c.kind === "pace-degradation");
+  assert.match(pace.text, /best 1:30\.100/);
+});
+
+test("formatLapTime is always m:ss.mmm", () => {
+  assert.equal(formatLapTime(79.998), "1:19.998");
+  assert.equal(formatLapTime(79.9996), "1:20.000");
+  assert.equal(formatLapTime(90), "1:30.000");
+  assert.equal(formatLapTime(null), "—");
+  assert.equal(formatLapTime(0), "—");
 });
