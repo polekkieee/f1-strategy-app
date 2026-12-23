@@ -137,6 +137,73 @@ test("conclusions are capped at three with temps summarised once", () => {
   assert.match(pace.text, /best 1:30\.100/);
 });
 
+test("grid best lap refreshes when SessionHistory arrives after the last lap sample", () => {
+  // Sam's quali: rivals finished first, so their last runs were
+  // already in the grid; he finished last and his improved best lap
+  // arrived via SessionHistory after his final lap sample. The grid
+  // must not keep showing his old time as final.
+  const state = createInitialState();
+  state.fieldCars = [
+    {
+      carIndex: 1,
+      position: 1,
+      name: "Hamilton",
+      visualCompound: "Soft",
+      tyreAgeLaps: 4,
+      isPlayer: false,
+    },
+    {
+      carIndex: 2,
+      position: 2,
+      name: "Norris",
+      visualCompound: "Soft",
+      tyreAgeLaps: 4,
+      isPlayer: false,
+    },
+    {
+      carIndex: 0,
+      position: 3,
+      name: "Sam",
+      visualCompound: "Soft",
+      tyreAgeLaps: 4,
+      isPlayer: true,
+    },
+  ];
+  state.gridBestLapTimes = [82.0, 79.998, 80.5];
+  driveLap(state, 2, 3);
+  driveLap(state, 3, 6);
+  let player = state.sessionAnalysis.grid.find((car) => car.isPlayer);
+  assert.equal(player.bestLapSeconds, 82);
+  assert.equal(player.position, 3);
+
+  // SessionHistory for the player lands; no new lap is driven.
+  state.gridBestLapTimes[0] = 79.5;
+  updateSessionAnalysis(state);
+  player = state.sessionAnalysis.grid.find((car) => car.isPlayer);
+  assert.equal(player.bestLapSeconds, 79.5);
+  // Rivals untouched.
+  const rivals = state.sessionAnalysis.grid.filter((car) => !car.isPlayer);
+  assert.deepEqual(
+    rivals.map((car) => car.bestLapSeconds),
+    [79.998, 80.5]
+  );
+
+  // Classification catches up in LapData: player to P1.
+  state.fieldCars = [
+    { ...state.fieldCars[2], position: 1 },
+    { ...state.fieldCars[0], position: 2 },
+    { ...state.fieldCars[1], position: 3 },
+  ];
+  updateSessionAnalysis(state);
+  assert.equal(state.sessionAnalysis.grid[0].isPlayer, true);
+  assert.equal(state.sessionAnalysis.grid[0].bestLapSeconds, 79.5);
+
+  // Unchanged grid forces no recompute: same snapshot object back.
+  const before = state.sessionAnalysis;
+  updateSessionAnalysis(state);
+  assert.equal(state.sessionAnalysis, before);
+});
+
 test("formatLapTime is always m:ss.mmm", () => {
   assert.equal(formatLapTime(79.998), "1:19.998");
   assert.equal(formatLapTime(79.9996), "1:20.000");

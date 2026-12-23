@@ -80,13 +80,40 @@ function emptyBook() {
     pitSeenSinceSample: false,
     garageSeenSinceSample: false,
     flashbackCount: 0,
+    gridSignature: null,
   };
+}
+
+/**
+ * Everything the analysis grid shows, as one comparable string. The
+ * grid is a snapshot inside the analysis, so it must refresh whenever
+ * any of these change — not only when the player completes a lap.
+ * SessionHistory best laps arrive on their own schedule: a driver who
+ * finishes last in quali sets their best lap after their final lap
+ * sample, and without this check the grid would keep showing their
+ * old time as final while everyone else's last run is already in.
+ */
+function gridSignature(state) {
+  return JSON.stringify(
+    (state.fieldCars ?? [])
+      .map((car) => [
+        car.carIndex ?? null,
+        car.position ?? null,
+        car.name || null,
+        car.visualCompound || car.actualCompound || null,
+        car.tyreAgeLaps ?? null,
+        state.gridBestLapTimes?.[car.carIndex] || null,
+        car.isPlayer === true,
+      ])
+      .sort((a, b) => (a[0] ?? 0) - (b[0] ?? 0))
+  );
 }
 
 /**
  * Collect a per-lap sample when a lap completes and recompute the
  * analysis. Called at the end of packet dispatch; cheap when nothing
- * changed (recompute only after a new sample or a flashback).
+ * changed (recompute only after a new sample, a flashback, or a
+ * change in the grid data the analysis snapshot shows).
  */
 export function updateSessionAnalysis(state) {
   // Lazy: a fresh/reset state stays exactly initial until a lap
@@ -153,6 +180,12 @@ export function updateSessionAnalysis(state) {
     book.lastSampleLap = state.currentLap;
     book.pitSeenSinceSample = false;
     book.garageSeenSinceSample = false;
+    dirty = true;
+  }
+
+  const signature = gridSignature(state);
+  if (signature !== book.gridSignature) {
+    book.gridSignature = signature;
     dirty = true;
   }
 
@@ -354,6 +387,9 @@ export function computeSessionAnalysis(state, samples = []) {
     return last > 0 && best > 0 ? round(last - best, 3) : null;
   });
 
+  // Best laps come from SessionHistory only (valid laps). Never fall
+  // back to state.bestLapTime for the player: LapData counts invalid
+  // laps too, so it can show a time that never legally happened.
   const grid = (state.fieldCars ?? [])
     .map((car) => ({
       position: car.position ?? null,
