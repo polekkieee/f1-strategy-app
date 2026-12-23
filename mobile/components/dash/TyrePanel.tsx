@@ -82,13 +82,7 @@ export function TyreCornerView({
       style={[s.corner, compact && s.cornerCompact]}
     >
       <Text
-        style={[
-          s.wear,
-          compact && s.wearCompact,
-          corner.isWorst && s.wearWorst,
-          compact && corner.isWorst && s.wearWorstCompact,
-          { color: wearColor },
-        ]}
+        style={[s.wear, compact && s.wearCompact, { color: wearColor }]}
         numberOfLines={1}
       >
         {hasData ? formatTyreWear(corner.wear) : "—"}
@@ -113,12 +107,15 @@ export interface TyrePanelViewProps {
 }
 
 /**
- * Right zone (top), radicaal rustig: the 2×2 wear grid with the worst
- * corner biggest (no highlighted ring: all corners share the same
- * neutral border). Per corner one row: wear % big on the left, temp
- * indication in a fixed-width slot on the right, vertically centred.
- * No corner labels: position in the 2×2 is the corner. Compound + age
- * live in the accessibility label even when the visual header is off.
+ * Right zone (top), radicaal rustig: the 2×2 wear grid with no visual
+ * focus on the worst corner (Sam 2026-12-23: a bigger font, ring or
+ * any highlight on one tyre makes the dash more chaotic, not
+ * clearer). All four corners are equal: same font size, same neutral
+ * border, only the wear colour reflects each tyre's own wear. Per
+ * corner one row: wear % big on the left, temp indication in a
+ * fixed-width slot on the right, vertically centred. No corner
+ * labels: position in the 2×2 is the corner. Compound + age live in
+ * the accessibility label even when the visual header is off.
  */
 export function TyrePanelView({
   tyres,
@@ -249,13 +246,5 @@ const s = StyleSheet.create({
   wearCompact: {
     fontSize: 24,
     lineHeight: 26,
-  },
-  wearWorst: {
-    fontSize: 31,
-    lineHeight: 33,
-  },
-  wearWorstCompact: {
-    fontSize: 27,
-    lineHeight: 29,
   },
 });
