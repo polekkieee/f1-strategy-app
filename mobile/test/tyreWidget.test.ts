@@ -91,8 +91,7 @@ describe("TyrePanelView presentation", () => {
     }
     // wear and temp centred in each box; corners flex inside two rows
     const cornerStyles = styleObjects(collectNodes(node)).filter(
-      (s) =>
-        s.overflow === "hidden" && s.flex === 1 && s.alignItems === "center"
+      (s) => s.flex === 1 && s.alignItems === "center" && s.borderWidth === 1
     );
     assert.equal(cornerStyles.length, 4);
     // no highlighted ring on the worst corner (Sam 2026-12-23): all
@@ -173,32 +172,38 @@ describe("TyrePanelView presentation", () => {
     });
     const styles = styleObjects(collectNodes(node));
     const corners = styles.filter(
-      (s) =>
-        s.overflow === "hidden" && s.flex === 1 && s.alignItems === "center"
+      (s) => s.flex === 1 && s.alignItems === "center" && s.borderWidth === 1
     );
     assert.equal(corners.length, 4);
     assert.ok(corners.every((s) => s.minHeight === 0));
+    assert.ok(
+      corners.every((s) => s.overflow !== "hidden"),
+      "corners never clip wear/temp"
+    );
     // wear % is the main info: big even in compact
     const wearSizes = styles
       .map((s) => s.fontSize)
       .filter((f) => typeof f === "number");
-    assert.ok(Math.max(...wearSizes) >= 27, "worst wear big in compact");
-    assert.ok(wearSizes.includes(24), "compact wear 24");
+    assert.ok(Math.max(...wearSizes) >= 24, "worst wear big in compact");
+    assert.ok(wearSizes.includes(22), "compact wear 22, still above fuel 20");
     // temp indication always has a reserved, visible row: number at
     // 14 or a 10pt dot, never squeezed out of the box
-    assert.ok(wearSizes.includes(14), "compact temp number 14");
+    assert.ok(wearSizes.includes(12), "compact temp number 12");
     assert.ok(
-      styles.some((s) => s.height === 18 && s.alignItems === "center") &&
-        styles.some((s) => s.height === 16),
-      "reserved temp row height (18, compact 16)"
+      styles.some((s) => s.height === 16 && s.alignItems === "center") &&
+        styles.some((s) => s.height === 13),
+      "reserved temp row height (16, compact 13)"
     );
     assert.ok(
-      styles.some((s) => s.width === 10 && s.height === 10),
-      "in-window dot 10pt"
+      styles.some((s) => s.width === 9 && s.height === 9),
+      "in-window dot 9pt"
     );
     // content budget per compact corner: wear line + gap + temp row +
     // vertical padding stays within a ~48pt row
-    const content = 26 + 2 + 16 + 2 * 2;
-    assert.ok(content <= 48, `compact corner content ${content}pt fits row`);
+    const content = 26 + 2 + 13 + 2 * 2; // worst wear line, not regular
+    assert.ok(
+      content <= 45,
+      `compact worst corner content ${content}pt fits row`
+    );
   });
 });

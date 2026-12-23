@@ -376,7 +376,7 @@ const s = StyleSheet.create({
   carTyres: {
     // Fuel value + gauge share one row now, so the fuel panel needs
     // less height; the freed share goes to the tyre corners.
-    flex: 1.7,
+    flex: 2,
     minHeight: 0,
   },
   portraitScroll: {

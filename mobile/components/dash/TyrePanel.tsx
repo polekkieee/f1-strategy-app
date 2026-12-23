@@ -195,7 +195,8 @@ const s = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     minHeight: 0,
-    overflow: "hidden",
+    // No overflow clipping: wear % + temp/dot must never be cut off
+    // by the cell border (rig screenshot 2026-12-23).
     borderWidth: 1,
     borderColor: palette.border,
     borderRadius: radii.md,
@@ -212,48 +213,48 @@ const s = StyleSheet.create({
   tempRow: {
     // Reserved height: the temp/dot row exists even before data, so
     // wear + temp always fit the box together.
-    height: 18,
+    height: 16,
     alignItems: "center",
     justifyContent: "center",
   },
   tempRowCompact: {
-    height: 16,
+    height: 13,
   },
   tempDot: {
-    width: 10,
-    height: 10,
+    width: 9,
+    height: 9,
     borderRadius: radii.pill,
     backgroundColor: palette.border,
   },
   tempOut: {
-    fontSize: 15,
-    lineHeight: 18,
+    fontSize: 14,
+    lineHeight: 16,
     fontWeight: "900",
     flexShrink: 1,
     textAlign: "center",
     ...tabularNums,
   },
   tempOutCompact: {
-    fontSize: 14,
-    lineHeight: 16,
+    fontSize: 12,
+    lineHeight: 13,
   },
   wear: {
-    fontSize: 28,
-    lineHeight: 30,
+    fontSize: 26,
+    lineHeight: 28,
     fontWeight: "900",
     textAlign: "center",
     ...tabularNums,
   },
   wearCompact: {
-    fontSize: 24,
-    lineHeight: 26,
+    fontSize: 22,
+    lineHeight: 24,
   },
   wearWorst: {
-    fontSize: 32,
-    lineHeight: 34,
+    fontSize: 29,
+    lineHeight: 31,
   },
   wearWorstCompact: {
-    fontSize: 27,
-    lineHeight: 29,
+    fontSize: 24,
+    lineHeight: 26,
   },
 });

@@ -122,17 +122,17 @@ const s = StyleSheet.create({
     gap: spacing.md,
   },
   fuelValue: {
-    fontSize: 28,
-    lineHeight: 34,
+    fontSize: 22,
+    lineHeight: 26,
     fontWeight: "900",
-    minWidth: 118,
+    minWidth: 96,
     flexShrink: 0,
     ...tabularNums,
   },
   fuelValueCompact: {
-    fontSize: 24,
-    lineHeight: 30,
-    minWidth: 104,
+    fontSize: 20,
+    lineHeight: 24,
+    minWidth: 88,
   },
   fuelTrack: {
     flex: 1,
@@ -168,15 +168,15 @@ const s = StyleSheet.create({
   // Fixed-height lane: identical whether ERS is full, low or missing,
   // so nothing in the dash ever shifts while racing.
   ersBlock: {
-    height: 44,
+    height: 36,
     justifyContent: "center",
-    marginTop: spacing.sm,
+    marginTop: spacing.xs,
   },
   ersRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
-    height: 28,
+    height: 24,
   },
   ersTrack: {
     flex: 1,
@@ -192,9 +192,10 @@ const s = StyleSheet.create({
   },
   ersPercent: {
     color: palette.text,
-    fontSize: 20,
+    fontSize: 18,
+    lineHeight: 22,
     fontWeight: "900",
-    minWidth: 56,
+    minWidth: 50,
     textAlign: "right",
     ...tabularNums,
   },
