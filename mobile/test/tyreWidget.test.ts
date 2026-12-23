@@ -66,7 +66,7 @@ describe("TyrePanelView presentation", () => {
     );
     assert.ok(
       !texts.some((t) => t.includes("WORST")),
-      "worst is ringed, not labelled"
+      "worst is biggest, not labelled"
     );
     assert.ok(texts.includes("72%"), "worst wear in grid");
 
@@ -95,6 +95,18 @@ describe("TyrePanelView presentation", () => {
         s.overflow === "hidden" && s.flex === 1 && s.alignItems === "center"
     );
     assert.equal(cornerStyles.length, 4);
+    // no highlighted ring on the worst corner (Sam 2026-12-23): all
+    // four corners share the same neutral border
+    assert.ok(
+      cornerStyles.every(
+        (s) => s.borderWidth === 1 && s.borderColor === palette.border
+      ),
+      "all corners same neutral border"
+    );
+    assert.ok(
+      !styleObjects(collectNodes(node)).some((s) => s.borderWidth === 1.5),
+      "no worst-tyre ring"
+    );
     assert.ok(
       cornerStyles.every(
         (s) => s.alignItems === "center" && s.justifyContent === "center"

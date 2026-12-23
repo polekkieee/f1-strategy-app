@@ -79,11 +79,7 @@ export function TyreCornerView({
             `carcass ${Math.round(corner.innerTemp || 0)} degrees`
           : `${CORNER_NAMES[corner.label]} tyre, no data`
       }
-      style={[
-        s.corner,
-        compact && s.cornerCompact,
-        corner.isWorst && { borderColor: wearColor, borderWidth: 1.5 },
-      ]}
+      style={[s.corner, compact && s.cornerCompact]}
     >
       <Text
         style={[
@@ -118,7 +114,8 @@ export interface TyrePanelViewProps {
 
 /**
  * Right zone (top), radicaal rustig: the 2×2 wear grid with the worst
- * corner ringed and biggest. Wear % and the temp indication are the
+ * corner biggest (no highlighted ring: all corners share the same
+ * neutral border). Wear % and the temp indication are the
  * main info per tyre, big and centred in each box. No corner labels:
  * position in the 2×2 is the corner. Compound + age live in the
  * accessibility label even when the visual header is off.

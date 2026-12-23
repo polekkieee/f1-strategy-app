@@ -15,8 +15,10 @@ const ERS_LOW_PERCENT = 25;
 
 /**
  * Right zone (bottom), radicaal rustig: fuel margin as one big number
- * on its gauge (markers, no scale labels, no status badge — colour and
- * sign carry it). Under it a fixed-height ERS lane that always carries
+ * beside its gauge on the same row (markers, no scale labels, no
+ * status badge — colour and sign carry it), so the panel stays compact
+ * and the tyre panel above gets the vertical room. Under it a
+ * fixed-height ERS lane that always carries
  * useful info — bar and percentage, no label or deploy-mode text — so
  * the panel never shows a dead empty strip and never shifts layout
  * while racing, whatever the ERS value (or absence of data) is.
@@ -35,6 +37,7 @@ export function FuelErsPanelView({
     <PanelView compact={compact}>
       <View style={s.content}>
         <View
+          style={s.fuelRow}
           accessibilityLabel={
             fuelErs.fuelStatus
               ? `Fuel margin ${fuelErs.fuelText}, ${fuelErs.fuelStatusLabel.toLowerCase()}`
@@ -52,7 +55,7 @@ export function FuelErsPanelView({
             {fuelErs.fuelText}
           </Text>
 
-          <View style={s.track}>
+          <View style={[s.track, s.fuelTrack]}>
             <View style={[s.marker, { left: "50%" }]} />
             <View style={[s.marker, s.markerDim, { left: "62.5%" }]} />
             <View
@@ -110,13 +113,30 @@ const s = StyleSheet.create({
   },
   // One step below the primary scale: tyre percentages are the main
   // numbers in this zone, fuel margin supports them.
+  // Value and gauge share one row: the text keeps a fixed minimum
+  // width (tabular numerals) so the narrower gauge never jumps
+  // sideways when the margin text changes length.
+  fuelRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+  },
   fuelValue: {
     fontSize: 28,
+    lineHeight: 34,
     fontWeight: "900",
+    minWidth: 118,
+    flexShrink: 0,
     ...tabularNums,
   },
   fuelValueCompact: {
     fontSize: 24,
+    lineHeight: 30,
+    minWidth: 104,
+  },
+  fuelTrack: {
+    flex: 1,
+    marginTop: 0,
   },
   track: {
     height: 10,

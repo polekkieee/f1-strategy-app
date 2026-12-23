@@ -84,6 +84,23 @@ describe("FuelErsPanelView presentation", () => {
       .filter((n) => typeof n === "number");
     assert.ok(fuelSizes.includes(28), "fuel value at 28pt");
     assert.ok(!fuelSizes.includes(32), "fuel value no longer 32pt");
+    // fuel value and gauge share one row (Sam 2026-12-23): fixed
+    // minimum text width so the narrower gauge never jumps sideways
+    const safeStyles = styleObjects(collectNodes(safe));
+    assert.ok(
+      safeStyles.some(
+        (s) => s.flexDirection === "row" && s.alignItems === "center"
+      ),
+      "fuel value + gauge in one centred row"
+    );
+    assert.ok(
+      safeStyles.some((s) => s.minWidth === 118 && s.flexShrink === 0),
+      "fuel text fixed minimum width"
+    );
+    assert.ok(
+      safeStyles.some((s) => s.flex === 1 && s.marginTop === 0),
+      "gauge flexes beside the text"
+    );
     const lowErs = render(1.8, 400_000);
     assert.ok(findTexts(lowErs).includes("10%"), "low ERS shows percentage");
     assert.ok(countTabularNums(collectNodes(neg)) >= 1, "tabular numerals");
