@@ -386,6 +386,51 @@ describe("dash mapper: relative / tyres / fuel-ers / alerts", () => {
     assert.equal(empty.you.positionText, "P–");
   });
 
+  it("formation lap: own row labels grid slot, plan never reads BOX THIS LAP", () => {
+    // Rig 2026-12-23: formation lap LAP 1/15, P5/P7 shown, own P6
+    // blank, verdict BOX THIS LAP to Wet in coming rain on inters.
+    const data = buildDashData(
+      race({
+        racePhase: "formation",
+        currentLap: 1,
+        totalLaps: 15,
+        playerPosition: 0,
+        gridPosition: 6,
+        lightsOut: false,
+        safetyCarStatusCode: 3,
+        visualTyreCompound: "Inter",
+        tireCompound: "Inter",
+        actualTyreCompound: "Inter",
+        tireAgeLaps: 0,
+        weatherForecast: [
+          { TimeOffsetMinutes: 5, Weather: "Light Rain", RainPercentage: 77 },
+        ],
+      }),
+      {
+        plan: {
+          lapToBox: 1,
+          newTires: "Wet",
+          explanation: "rain imminent",
+          confidence: "high" as const,
+          generatedAtLap: 1,
+          generatedAt: NOW,
+        },
+        status: "idle",
+        error: null,
+        cooldownUntil: 0,
+      },
+      false,
+      NOW
+    );
+    assert.equal(data.relative.ahead.positionText, "P5");
+    assert.equal(data.relative.you.positionText, "P6");
+    assert.equal(data.relative.behind.positionText, "P7");
+    assert.equal(data.verdict.headline, "FORMATION LAP");
+    assert.doesNotMatch(data.verdict.headline, /BOX/);
+    assert.match(data.verdict.explanation ?? "", /Plan: box lap 2 Wet/);
+    assert.match(data.verdict.explanation ?? "", /rain imminent/);
+  });
+
   it("marks exactly one worst tyre and keeps compound + age display", () => {
     const tyres = buildTyres(race(), true, true);
     assert.equal(tyres.worst.label, "RR");
@@ -542,7 +587,8 @@ describe("dash mapper: one-shot qualifying (Sam's rig finding)", () => {
       false,
       NOW
     );
-    assert.equal(data.verdict.headline, "ONE-SHOT QUALI");
+    assert.equal(data.verdict.headline, "ONE-SHOT");
+    assert.equal(data.verdict.explanation, null);
     assert.equal(data.verdict.showGenerate, false);
     assert.doesNotMatch(data.verdict.explanation ?? "", /stale/);
     assert.deepEqual(
@@ -550,7 +596,8 @@ describe("dash mapper: one-shot qualifying (Sam's rig finding)", () => {
       ["TYRE_STATUS", "WEATHER"]
     );
     assert.deepEqual(data.alerts, []);
-    assert.equal(data.quali.cutText, "ONE FLYING LAP");
+    assert.equal(data.quali.cutText, "—");
+    assert.equal(data.quali.trafficText, "—");
     assert.equal(data.quali.setsText, "—");
   });
 

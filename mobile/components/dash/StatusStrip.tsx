@@ -15,9 +15,11 @@ export interface StatusStripViewProps {
   /** shown only when rain is actually forecast; null hides weather */
   rainText: string | null;
   isCompleted: boolean;
+  showAnalysis?: boolean;
   compact?: boolean;
   onOpenSettings: () => void;
   onOpenSummary: () => void;
+  onOpenAnalysis?: () => void;
 }
 
 /**
@@ -30,9 +32,11 @@ export function StatusStripView({
   lapText,
   rainText,
   isCompleted,
+  showAnalysis = false,
   compact = false,
   onOpenSettings,
   onOpenSummary,
+  onOpenAnalysis,
 }: StatusStripViewProps) {
   const dot =
     connection.kind === "disconnected"
@@ -75,6 +79,17 @@ export function StatusStripView({
           </Text>
         ) : null}
         <Text style={[s.lap, compact && s.lapCompact]}>{lapText}</Text>
+        {showAnalysis && onOpenAnalysis && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open session analysis"
+            hitSlop={8}
+            onPress={onOpenAnalysis}
+            style={({ pressed }) => [s.summaryBtn, pressed && s.pressed]}
+          >
+            <Text style={s.summaryBtnText}>ANALYSE</Text>
+          </Pressable>
+        )}
         {isCompleted && (
           <Pressable
             accessibilityRole="button"

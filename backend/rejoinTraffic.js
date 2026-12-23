@@ -26,7 +26,10 @@
 // decide whether a stop is allowed at all. Rejoin traffic can make a
 // legal stop smarter, never make an illegal stop legal.
 
-import { STRATEGY_GUARDRAIL_CONFIG } from "./strategyGuardrails.js";
+import {
+  deriveRaceContext,
+  STRATEGY_GUARDRAIL_CONFIG,
+} from "./strategyGuardrails.js";
 
 export const REJOIN_CONFIG = {
   // Gap to the car ahead at/above which the driver rejoins in clean air
@@ -102,7 +105,11 @@ export function computeRejoinProjection(
   const driver = field.find((car) => car.isPlayer);
   if (!driver || field.length < 2) return null;
 
-  const pitLossSeconds = guardrailConfig.assumedPitLossSeconds;
+  // Effective loss: a front-wing repair stop runs longer than a
+  // tyre-only stop, so the rejoin slot (and any undercut window)
+  // must be computed with the repair time included.
+  const raceContext = deriveRaceContext(s, guardrailConfig);
+  const pitLossSeconds = raceContext.effectivePitLossSeconds;
   const pace = driverPaceSeconds(s);
   const others = field.filter((car) => !car.isPlayer);
 
@@ -116,6 +123,8 @@ export function computeRejoinProjection(
     ? driver.gapToLeaderSeconds - carAheadNow.gapToLeaderSeconds
     : null;
   const undercutOpportunity =
+    // Never on a repair stop: the wing change eats the undercut.
+    !raceContext.repairStop.needed &&
     carAheadNow !== null &&
     carAheadNow.numPitStops === 0 &&
     gapAheadNow !== null &&
@@ -185,7 +194,10 @@ export function computeRejoinProjection(
 
   return {
     // Labelled assumption, shared with the guardrails; not measured.
+    // Effective loss, so it includes wing-repair time when needed.
     assumedPitLossSeconds: pitLossSeconds,
+    basePitLossSeconds: raceContext.assumedPitLossSeconds,
+    repairStop: raceContext.repairStop,
     // The game's own prediction, when the session packet provided one.
     // A cross-check for our slot, not a replacement for the traffic.
     gameRejoinPosition:
@@ -250,6 +262,11 @@ export function formatRejoinSummary(projection) {
   if (projection.gameRejoinPosition !== null) {
     lines.push(
       `Game's own predicted rejoin position: P${projection.gameRejoinPosition}.`
+    );
+  }
+  if (projection.repairStop?.needed) {
+    lines.push(
+      `Repair stop: front-wing change adds ~${projection.repairStop.extraSeconds}s (assumption), so no undercut on this stop; the reason to box is the damage.`
     );
   }
   lines.push(

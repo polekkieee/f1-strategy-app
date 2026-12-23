@@ -308,7 +308,10 @@ export interface Relative {
 }
 
 export function buildRelative(race: DashRaceInput, hasData: boolean): Relative {
-  const pos = race.playerPosition;
+  // Before lights out m_carPosition can still be 0 while the grid slot
+  // is known; the player's own row must still label P<grid> (rig
+  // 2026-12-23: P5/P7 shown, own P6 row empty).
+  const pos = race.playerPosition > 0 ? race.playerPosition : race.gridPosition;
   const rival = (
     key: "ahead" | "behind",
     gap: number,
@@ -533,6 +536,14 @@ export interface DashAlert {
   badge: string;
   text: string;
   assertive: boolean;
+  /**
+   * Material-change identity for the banner lane: an alert banner is
+   * news when it appears, then expires (see AlertOverlay). It only
+   * re-appears when this signature changes — rain arriving sooner or
+   * much likelier, the quali clock crossing a minute boundary, a new
+   * penalty — never because a number jittered by one unit.
+   */
+  signature: string;
 }
 
 export function buildAlerts(race: DashRaceInput): DashAlert[] {
@@ -554,6 +565,9 @@ export function buildAlerts(race: DashRaceInput): DashAlert[] {
         badge: "RAIN",
         text: `${rain.RainPercentage}% RAIN IN ${rain.TimeOffsetMinutes} MIN · RUN WINDOW CLOSING`,
         assertive: true,
+        // Material: rain a minute closer, or chance crossing a
+        // 10-point band. A 77% -> 78% jitter is not news again.
+        signature: `quali-rain:${rain.TimeOffsetMinutes}:${Math.floor(rain.RainPercentage / 10)}`,
       });
     }
     if (race.sessionTimeLeft > 0 && race.sessionTimeLeft <= 180) {
@@ -563,12 +577,16 @@ export function buildAlerts(race: DashRaceInput): DashAlert[] {
         badge: "CLOCK",
         text: `LAST CHANCE · ${formatClock(race.sessionTimeLeft)} LEFT`,
         assertive: true,
+        // Material at each minute boundary (3 -> 2 -> 1 min left),
+        // not every second the clock text ticks.
+        signature: `quali-last-chance:${Math.ceil(race.sessionTimeLeft / 60)}`,
       });
     }
     return alerts;
   }
   if (family !== "race") return alerts;
-  getActionablePenalties(race.playerPenalties).forEach((penalty, idx) => {
+  const actionablePenalties = getActionablePenalties(race.playerPenalties);
+  actionablePenalties.forEach((penalty, idx) => {
     const isStopAndGo = penalty.toLowerCase().includes("stop");
     alerts.push({
       key: `penalty-${idx}`,
@@ -578,6 +596,8 @@ export function buildAlerts(race: DashRaceInput): DashAlert[] {
         ? "STOP AND GO PENALTY · SERVE WITHIN 3 LAPS"
         : "DRIVE THROUGH PENALTY · SERVE WITHIN 3 LAPS",
       assertive: true,
+      // A second actionable penalty arriving is material news.
+      signature: `penalty:${idx}:${isStopAndGo ? "stop-go" : "drive-through"}:${actionablePenalties.length}`,
     });
   });
 
@@ -592,6 +612,7 @@ export function buildAlerts(race: DashRaceInput): DashAlert[] {
           ? "VIRTUAL SAFETY CAR · DELTA POSITIVE REQUIRED"
           : "SAFETY CAR · PACK FORMING · NO OVERTAKING",
       assertive: true,
+      signature: `safety-car:${scType}`,
     });
   }
 
@@ -602,6 +623,7 @@ export function buildAlerts(race: DashRaceInput): DashAlert[] {
       badge: "PIT",
       text: "PIT LANE · SPEED LIMITER ACTIVE",
       assertive: false,
+      signature: "pitting",
     });
   }
 
@@ -654,7 +676,7 @@ export function buildQuali(race: DashRaceInput, hasData: boolean): QualiData {
   const oneShot = race.sessionProfile?.isOneShot ?? false;
   if (oneShot) {
     // No cut, no sets to manage, no traffic window: one lap.
-    cutText = "ONE FLYING LAP";
+    cutText = "—";
     marginText = race.bestLapTime > 0 ? "TIME SET" : "NO TIME SET";
     marginTone = race.bestLapTime > 0 ? "good" : "neutral";
   }
@@ -679,7 +701,7 @@ export function buildQuali(race: DashRaceInput, hasData: boolean): QualiData {
     marginText,
     marginTone,
     trafficText: oneShot
-      ? "SINGLE RUN"
+      ? "—"
       : hasData
         ? `${race.carsOnFlyingLap ?? 0} ON FLYING LAPS`
         : "—",
@@ -853,8 +875,8 @@ export function buildCalmVerdict(
       : family === "practice"
         ? "PRACTICE"
         : family === "qualifying"
-          ? "ONE-SHOT QUALI"
-          : "NO SESSION";
+          ? "ONE-SHOT"
+          : "WAITING FOR SESSION";
   return {
     state: "none",
     headline,
@@ -868,8 +890,8 @@ export function buildCalmVerdict(
         : family === "practice"
           ? "Long-run pace and tyre wear"
           : family === "qualifying"
-            ? "One flying lap — no strategy, just send it"
-            : "The game sends little data in menus — start the formation lap",
+            ? null
+            : "The game sends little data in menus",
     metaText: "",
     outdated: false,
     urgent: false,
@@ -960,8 +982,16 @@ export function buildPreStartVerdict(
       : race.weather
         ? race.weather
         : null;
+  const plan = strategy.plan;
+  const planText = plan
+    ? plan.lapToBox > 0
+      ? `Plan: box lap ${Math.max(plan.lapToBox, 2)} ${plan.newTires}${
+          plan.explanation ? ` · ${plan.explanation}` : ""
+        }`
+      : "Plan: no stop"
+    : null;
   const explanation =
-    [tyreText, conditions].filter(Boolean).join(" · ") || null;
+    [planText, tyreText, conditions].filter(Boolean).join(" · ") || null;
   return {
     ...base,
     state: race.racePhase === "lights" ? "urgent" : "stay",
@@ -1039,7 +1069,7 @@ export function buildDashData(
     isCompleted: race.sessionStatus?.toLowerCase() === "completed",
     safetyCarActive: getSafetyCarType(race.safetyCarStatus) !== null,
     verdict:
-      gridState && hasData && !strategy.plan
+      gridState && hasData
         ? {
             ...buildPreStartVerdict(race, strategy, now),
             // No session packet yet = no AI mode/track to plan with;
@@ -1086,6 +1116,7 @@ export function buildDashData(
   if (
     hasData &&
     family === "race" &&
+    !preStart &&
     strategy.plan &&
     strategy.plan.lapToBox === 0 &&
     race.totalLaps > 10 &&

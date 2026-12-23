@@ -155,6 +155,11 @@ export function createInitialState() {
     // injected by index.js; {} = nothing measured yet).
     qualiRun: null,
     circuitConstants: {},
+    // Deterministic stint/session analysis (sessionAnalysis.js).
+    // _analysisBook is collector bookkeeping; sessionAnalysis is the
+    // fact block the dash sheet (and later voice) renders.
+    _analysisBook: null,
+    sessionAnalysis: null,
   };
 }
 
