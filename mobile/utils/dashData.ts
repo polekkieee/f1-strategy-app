@@ -308,7 +308,10 @@ export interface Relative {
 }
 
 export function buildRelative(race: DashRaceInput, hasData: boolean): Relative {
-  const pos = race.playerPosition;
+  // Before lights out m_carPosition can still be 0 while the grid slot
+  // is known; the player's own row must still label P<grid> (rig
+  // 2026-12-23: P5/P7 shown, own P6 row empty).
+  const pos = race.playerPosition > 0 ? race.playerPosition : race.gridPosition;
   const rival = (
     key: "ahead" | "behind",
     gap: number,
@@ -654,7 +657,7 @@ export function buildQuali(race: DashRaceInput, hasData: boolean): QualiData {
   const oneShot = race.sessionProfile?.isOneShot ?? false;
   if (oneShot) {
     // No cut, no sets to manage, no traffic window: one lap.
-    cutText = "ONE FLYING LAP";
+    cutText = "—";
     marginText = race.bestLapTime > 0 ? "TIME SET" : "NO TIME SET";
     marginTone = race.bestLapTime > 0 ? "good" : "neutral";
   }
@@ -679,7 +682,7 @@ export function buildQuali(race: DashRaceInput, hasData: boolean): QualiData {
     marginText,
     marginTone,
     trafficText: oneShot
-      ? "SINGLE RUN"
+      ? "—"
       : hasData
         ? `${race.carsOnFlyingLap ?? 0} ON FLYING LAPS`
         : "—",
@@ -853,8 +856,8 @@ export function buildCalmVerdict(
       : family === "practice"
         ? "PRACTICE"
         : family === "qualifying"
-          ? "ONE-SHOT QUALI"
-          : "NO SESSION";
+          ? "ONE-SHOT"
+          : "WAITING FOR SESSION";
   return {
     state: "none",
     headline,
@@ -868,8 +871,8 @@ export function buildCalmVerdict(
         : family === "practice"
           ? "Long-run pace and tyre wear"
           : family === "qualifying"
-            ? "One flying lap — no strategy, just send it"
-            : "The game sends little data in menus — start the formation lap",
+            ? null
+            : "The game sends little data in menus",
     metaText: "",
     outdated: false,
     urgent: false,
@@ -960,8 +963,16 @@ export function buildPreStartVerdict(
       : race.weather
         ? race.weather
         : null;
+  const plan = strategy.plan;
+  const planText = plan
+    ? plan.lapToBox > 0
+      ? `Plan: box lap ${Math.max(plan.lapToBox, 2)} ${plan.newTires}${
+          plan.explanation ? ` · ${plan.explanation}` : ""
+        }`
+      : "Plan: no stop"
+    : null;
   const explanation =
-    [tyreText, conditions].filter(Boolean).join(" · ") || null;
+    [planText, tyreText, conditions].filter(Boolean).join(" · ") || null;
   return {
     ...base,
     state: race.racePhase === "lights" ? "urgent" : "stay",
@@ -1039,7 +1050,7 @@ export function buildDashData(
     isCompleted: race.sessionStatus?.toLowerCase() === "completed",
     safetyCarActive: getSafetyCarType(race.safetyCarStatus) !== null,
     verdict:
-      gridState && hasData && !strategy.plan
+      gridState && hasData
         ? {
             ...buildPreStartVerdict(race, strategy, now),
             // No session packet yet = no AI mode/track to plan with;
@@ -1086,6 +1097,7 @@ export function buildDashData(
   if (
     hasData &&
     family === "race" &&
+    !preStart &&
     strategy.plan &&
     strategy.plan.lapToBox === 0 &&
     race.totalLaps > 10 &&

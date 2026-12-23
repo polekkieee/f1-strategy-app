@@ -206,8 +206,8 @@ describe("dash per session family", () => {
       false,
       NOW
     );
-    assert.equal(unknown.verdict.headline, "NO SESSION");
-    assert.match(unknown.verdict.explanation ?? "", /formation lap/);
+    assert.equal(unknown.verdict.headline, "WAITING FOR SESSION");
+    assert.match(unknown.verdict.explanation ?? "", /little data in menus/);
     assert.deepEqual(unknown.prompts, []);
   });
 
@@ -410,7 +410,7 @@ describe("pre-start dash (grid / formation / lights)", () => {
     assert.equal(lights.verdict.urgent, true);
   });
 
-  it("an existing plan wins over the pre-start headline", () => {
+  it("pre-start headline stands, existing plan shown as plan", () => {
     const data = buildDashData(
       race({ racePhase: "grid", currentLap: 0, lightsOut: false }),
       {
@@ -426,6 +426,7 @@ describe("pre-start dash (grid / formation / lights)", () => {
       false,
       NOW
     );
-    assert.equal(data.verdict.headline, "BOX LAP 14");
+    assert.match(data.verdict.headline, /GRID/);
+    assert.match(data.verdict.explanation ?? "", /Plan: box lap 14 Hard/);
   });
 });

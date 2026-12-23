@@ -147,6 +147,8 @@ export function deriveRaceContext(state, config = STRATEGY_GUARDRAIL_CONFIG) {
 
   return {
     family: s.sessionProfile?.family ?? "race",
+    racePhase: s.racePhase ?? null,
+    isPreStart: ["grid", "formation", "lights"].includes(s.racePhase),
     // Heuristic, honestly labelled: UDP cannot tell a sprint from a short
     // race, and for strategy they behave the same (no mandatory stop).
     isShortRace: totalLaps !== null && totalLaps <= config.sprintMaxTotalLaps,
@@ -175,7 +177,7 @@ export function deriveRaceContext(state, config = STRATEGY_GUARDRAIL_CONFIG) {
       totalLaps > config.sprintMaxTotalLaps &&
       (s.numPitStopsTaken ?? 0) === 0 &&
       !wetNow,
-    currentCompound: SLICK_COMPOUNDS.has(s.visualTyreCompound)
+    currentCompound: ALL_COMPOUNDS.has(s.visualTyreCompound)
       ? s.visualTyreCompound
       : null,
     pitWindowIdealLap: finiteOrNull(s.pitStopWindowIdealLap),
@@ -280,6 +282,27 @@ export function validateRacePlan(
   const corrected = { ...plan, lapToBox };
 
   const violations = [];
+  // Before lights out there is no lap to box on: an immediate box call
+  // (rig 2026-12-23: formation lap, rain coming, already on inters ->
+  // "BOX THIS LAP" to Wet) becomes a plan for after the start. Rain
+  // stays as context in the explanation, never as a pre-start order.
+  if (context.isPreStart && lapToBox <= Math.max(context.currentLap ?? 1, 1)) {
+    const plannedLap = Math.min(
+      context.totalLaps ?? lapToBox + 1,
+      Math.max(2, (context.currentLap ?? 1) + 1)
+    );
+    return {
+      plan: {
+        ...corrected,
+        lapToBox: plannedLap,
+        explanation: `plan only before lights out${
+          plan.explanation ? `: ${plan.explanation}` : ""
+        }`,
+      },
+      violations: ["box-call-before-lights-out"],
+      context,
+    };
+  }
   const immediate =
     context.currentLap === null || lapToBox <= context.currentLap + 1;
   const wetPlan = WET_COMPOUNDS.has(plan.newTires);

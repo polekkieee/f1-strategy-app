@@ -132,6 +132,7 @@ Rules:
 - A short race (sprint) has NO mandatory stop: advise a stop only for damage or a real rain crossover, never for tyre life alone.
 - Rain percentages are probabilities, not certainties. Only treat rain as coming when the context says a crossover is likely, and never stop for rain that arrives after the estimated finish.
 - A slick compound (Soft/Medium/Hard) is never the answer to rain; rain means Inter/Wet or staying out.
+- Before lights out (race phase grid/formation/lights) there is no lap to box on: give a plan for after the start (lapToBox at least 2), never an immediate stop.
 - Do not stop immediately on fresh tyres without another reason; a planned future stop is fine.
 - Weigh the assumed pit loss against the laps remaining: a stop that cannot be earned back is wrong.
 - Weigh damage and penalty numbers when given: if damage costs more to the finish than the assumed pit loss, stopping to repair is right even on fresh tyres; if a penalty can be served at a coming stop, do not rush a stop just for the penalty. Name the number in the explanation when it drives the call (e.g. "damage 0.4s/lap").
@@ -370,7 +371,9 @@ function sanitize(plan, s) {
   // costs clearly more than stopping, a "no stop" plan is wrong even
   // if it breaks no hard guardrail. Numbers, not vibes.
   const damage = deriveDamageAdvice(s);
+  const preStart = ["grid", "formation", "lights"].includes(s.racePhase);
   if (
+    !preStart &&
     damage?.recommendation === "box-now" &&
     damage.lossSecondsPerLap !== null &&
     (validated.lapToBox === 0 || validated.lapToBox > (s.currentLap || 1) + 1)
