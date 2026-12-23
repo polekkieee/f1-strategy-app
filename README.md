@@ -186,3 +186,24 @@ provenance — `measured` with a sample count, or the labelled global
 assumption — and the result reports its weakest term, so an answer
 based on assumed pit-lane time never sounds measured. A stop that
 gets flashback-rewound teaches nothing.
+
+## Session analysis (analyse-engine v1)
+
+`backend/sessionAnalysis.js` samples every completed lap (tyre wear
+and surface temps per corner, lap/sector times, fuel, ERS, compound),
+groups samples into stints (pit/garage visit, compound change or tyre
+age reset starts a new one; flashback-rewound laps are dropped), and
+reduces them to deterministic facts: wear rate per corner with
+deviation from the four-corner mean, wear projection (horizon labelled
+when assumed in practice), temp-window share, pace degradation and
+consistency, sector loss vs own best, fuel kg/lap with range
+projection, and ERS deployment. No AI in the calculation; conclusions
+are facts with numbers, ready for the future voice engineer to speak.
+
+On the dash, an **ANALYSE** button (practice, in the garage, or after
+the session — never mid-race) opens a near-full-screen sheet with
+swipeable pages: overview/conclusions, tyre wear chart, pace/sectors,
+fuel/ERS, grid comparison (only when field data exists) and setup.
+The full setup packet is not parsed yet, so the setup page shows only
+known values (brake bias/TC/ABS) and explains the planned A/B stint
+comparison instead of inventing advice.

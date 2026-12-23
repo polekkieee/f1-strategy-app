@@ -10,6 +10,7 @@ import { useSessionLifecycle } from "./hooks/useSessionLifecycle";
 import { Dash } from "./components/dash/Dash";
 import { SettingsSheet } from "./components/SettingsSheet";
 import { PostRaceSummarySheet } from "./components/PostRaceSummarySheet";
+import { AnalysisSheet } from "./components/AnalysisSheet";
 import { useRaceStore } from "./store/useRaceStore";
 import { useStrategyStore } from "./store/useStrategyStore";
 import {
@@ -73,6 +74,7 @@ export default function App() {
         />
         <SettingsSheet />
         <PostRaceSummarySheet />
+        <AnalysisSheet />
         <StatusBar style="light" hidden />
       </View>
     </SafeAreaProvider>

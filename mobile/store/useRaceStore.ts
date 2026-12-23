@@ -203,6 +203,80 @@ export interface RaceState {
   penaltiesResyncPending: boolean;
   qualiRun: QualiRun | null;
   circuitConstants: Record<string, unknown>;
+  sessionAnalysis: SessionAnalysis | null;
+}
+
+/** Backend deterministic stint/session analysis (sessionAnalysis.js). */
+export interface AnalysisCorner {
+  key: string;
+  label: string;
+  currentWearPercent: number | null;
+  wearRatePerLap: number | null;
+  deviationFromMeanPercent: number | null;
+  projectedWearPercent: number | null;
+  projectionHorizonLaps: number;
+  projectionAssumed: boolean;
+  lapsToFullWear: number | null;
+  avgSurfaceTempC: number | null;
+  tempInWindowPercent: number | null;
+}
+export interface AnalysisStint {
+  stintId: number;
+  compound: string | null;
+  startLap: number;
+  endLap: number;
+  laps: number;
+  corners: AnalysisCorner[];
+  meanWearRatePerLap: number | null;
+  pace: {
+    bestLapSeconds: number | null;
+    avgLapSeconds: number | null;
+    degradationSecondsPerLap: number | null;
+    consistencyStdDevSeconds: number | null;
+  };
+  fuel: {
+    kgPerLap: number | null;
+    fuelKgNow: number | null;
+    projectedLapsRemaining: number | null;
+  };
+  ers: { avgDeployedPerLapJ: number | null; storagePercentNow: number | null };
+  lapsData: {
+    lap: number;
+    lapTimeSeconds: number | null;
+    wear: Record<string, number | null>;
+    surfaceTempC: Record<string, number | null>;
+    fuelKg: number | null;
+  }[];
+}
+export interface SessionAnalysis {
+  available: boolean;
+  sampleCount: number;
+  stints: AnalysisStint[];
+  currentStint: AnalysisStint | null;
+  conclusions: {
+    kind: string;
+    text: string;
+    corner?: string;
+    value?: number;
+  }[];
+  sectorLossSeconds: (number | null)[];
+  bestSectorTimes: (number | null)[];
+  grid: {
+    position: number | null;
+    name: string | null;
+    compound: string | null;
+    tyreAgeLaps: number | null;
+    bestLapSeconds: number | null;
+  }[];
+  setup: {
+    available: boolean;
+    known: {
+      frontBrakeBiasPercent: number | null;
+      tractionControlCode: number | null;
+      antiLockBrakesOn: boolean | null;
+    };
+    note: string;
+  };
 }
 
 /** Backend quali run-timing result (backend/qualiRunCalculator.js). */
@@ -397,6 +471,7 @@ export const initialRaceState: RaceState = {
   penaltiesResyncPending: false,
   qualiRun: null,
   circuitConstants: {},
+  sessionAnalysis: null,
 };
 
 interface RaceStore extends RaceState {

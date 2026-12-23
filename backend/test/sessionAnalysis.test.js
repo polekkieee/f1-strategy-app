@@ -1,0 +1,109 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createInitialState } from "../raceStateStore.js";
+import {
+  computeSessionAnalysis,
+  updateSessionAnalysis,
+} from "../sessionAnalysis.js";
+
+function sample(lap, overrides = {}) {
+  return {
+    lap,
+    stintId: 0,
+    lapTimeSeconds: 90 + lap * 0.1,
+    sectorTimes: [30, 30, 30],
+    compound: "Soft",
+    tyreAgeLaps: lap,
+    wear: { LF: lap * 2, RF: lap * 2, LR: lap * 3, RR: lap * 2 },
+    surfaceTempC: { LF: 92, RF: 92, LR: 92, RR: 92 },
+    fuelKg: 50 - lap * 1.8,
+    fuelRemainingLaps: 20 - lap,
+    ersStorageJ: 2_000_000,
+    ersDeployedThisLapJ: 1_000_000,
+    ...overrides,
+  };
+}
+
+test("wear deviation, projection, pace and fuel are computed from samples", () => {
+  const state = createInitialState();
+  state.totalLaps = 20;
+  const samples = [1, 2, 3, 4, 5].map((lap) => sample(lap));
+  const a = computeSessionAnalysis(state, samples);
+  assert.equal(a.available, true);
+  const lr = a.currentStint.corners.find((c) => c.key === "LR");
+  assert.equal(lr.wearRatePerLap, 3);
+  // mean rate 2.25, LR 3 -> +33%
+  assert.equal(lr.deviationFromMeanPercent, 33);
+  assert.equal(lr.projectionAssumed, false);
+  assert.ok(
+    a.conclusions.some(
+      (c) => c.kind === "tyre-wear-deviation" && c.corner === "LR"
+    )
+  );
+  assert.equal(a.currentStint.pace.degradationSecondsPerLap, 0.1);
+  assert.equal(a.currentStint.fuel.kgPerLap, 1.8);
+});
+
+test("missing data stays null and conclusions stay honest", () => {
+  const state = createInitialState();
+  const a = computeSessionAnalysis(state, []);
+  assert.equal(a.available, false);
+  assert.equal(a.currentStint, null);
+  assert.equal(a.conclusions[0].kind, "insufficient-data");
+  assert.deepEqual(a.grid, []);
+  assert.equal(a.setup.available, false);
+});
+
+test("practice projection horizon is labelled as assumed", () => {
+  const state = createInitialState();
+  state.totalLaps = 0;
+  const a = computeSessionAnalysis(state, [sample(1), sample(2), sample(3)]);
+  const lf = a.currentStint.corners.find((c) => c.key === "LF");
+  assert.equal(lf.projectionAssumed, true);
+  assert.equal(lf.projectionHorizonLaps, 10);
+});
+
+function driveLap(state, lap, wearLR) {
+  state.currentLap = lap;
+  state.lastLapTime = 90;
+  state.lapTimeHistory.push(90);
+  state.tireWearLF = lap * 2;
+  state.tireWearRF = lap * 2;
+  state.tireWearLR = wearLR;
+  state.tireWearRR = lap * 2;
+  state.tyreSurfaceTempLF = 92;
+  state.tyreSurfaceTempRF = 92;
+  state.tyreSurfaceTempLR = 92;
+  state.tyreSurfaceTempRR = 92;
+  state.visualTyreCompound = "Soft";
+  state.tireAgeLaps = lap;
+  state.fuelInTankKg = 50 - lap * 1.8;
+  updateSessionAnalysis(state);
+}
+
+test("collector samples completed laps and splits stints on pit visit", () => {
+  const state = createInitialState();
+  driveLap(state, 2, 3);
+  driveLap(state, 3, 6);
+  assert.equal(state.sessionAnalysis.sampleCount, 2);
+  state.pitStatusCode = 2;
+  updateSessionAnalysis(state);
+  state.pitStatusCode = 0;
+  driveLap(state, 4, 1);
+  assert.equal(state.sessionAnalysis.stints.length, 2);
+});
+
+test("flashback drops samples from the rewound timeline", () => {
+  const state = createInitialState();
+  driveLap(state, 2, 3);
+  driveLap(state, 3, 6);
+  driveLap(state, 4, 9);
+  assert.equal(state.sessionAnalysis.sampleCount, 3);
+  state.flashbackCount = 1;
+  state.currentLap = 3;
+  updateSessionAnalysis(state);
+  assert.ok(state.sessionAnalysis.sampleCount < 3);
+  assert.ok(
+    state.sessionAnalysis.currentStint.lapsData.every((l) => l.lap < 3)
+  );
+});

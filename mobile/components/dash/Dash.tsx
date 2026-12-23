@@ -16,6 +16,7 @@ import { initialRaceState, useRaceStore } from "../../store/useRaceStore";
 import { useSettingsStore } from "../../store/useSettingsStore";
 import { useStrategyStore } from "../../store/useStrategyStore";
 import { usePostRaceStore } from "../../store/usePostRaceStore";
+import { useAnalysisStore } from "../../store/useAnalysisStore";
 import { useNow } from "../../hooks/useNow";
 import { buildDashData, dashTier, type DashData } from "../../utils/dashData";
 import type { PromptKey } from "../../utils/dashData";
@@ -41,6 +42,8 @@ export interface DashViewProps {
   onGenerate: () => void;
   onOpenSettings: () => void;
   onOpenSummary: () => void;
+  showAnalysis?: boolean;
+  onOpenAnalysis?: () => void;
 }
 
 /**
@@ -62,6 +65,8 @@ export function DashView({
   onGenerate,
   onOpenSettings,
   onOpenSummary,
+  showAnalysis = false,
+  onOpenAnalysis,
 }: DashViewProps) {
   const stale = data.connection.stale;
   const pad = dashPadding(insets, { compact, portrait });
@@ -75,6 +80,8 @@ export function DashView({
       compact={compact}
       onOpenSettings={onOpenSettings}
       onOpenSummary={onOpenSummary}
+      showAnalysis={showAnalysis}
+      onOpenAnalysis={onOpenAnalysis}
     />
   );
 
@@ -291,6 +298,7 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
       packetCount: s.packetCount,
       gamePaused: s.gamePaused,
       qualiRun: s.qualiRun,
+      sessionAnalysis: s.sessionAnalysis,
       isConnected: s.isConnected,
       lastUpdateMs: s.lastUpdateMs,
     }))
@@ -312,11 +320,19 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
   const showActualCompound = useSettingsStore((s) => s.showActualTyreCompound);
   const openSettings = useSettingsStore((s) => s.openSettings);
   const openSummary = usePostRaceStore((s) => s.openSummary);
+  const openAnalysis = useAnalysisStore((s) => s.openAnalysis);
 
   const data = useMemo(
     () => buildDashData(race, strategy, showActualCompound, now),
     [race, strategy, showActualCompound, now]
   );
+
+  // Analysis lives in practice, in the garage, or after the session;
+  // never as a distraction mid-race.
+  const showAnalysis =
+    race.sessionProfile.family === "practice" ||
+    race.driverStatus === 0 ||
+    race.sessionStatus === "completed";
 
   return (
     <DashView
@@ -329,6 +345,8 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
       onGenerate={() => void generate()}
       onOpenSettings={openSettings}
       onOpenSummary={openSummary}
+      showAnalysis={showAnalysis}
+      onOpenAnalysis={openAnalysis}
     />
   );
 }
