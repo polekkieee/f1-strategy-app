@@ -89,10 +89,19 @@ describe("TyrePanelView presentation", () => {
         `a11y corner name ${name}`
       );
     }
-    // wear and temp centred in each box; corners flex inside two rows
+    // wear and temp on one row per box; corners flex inside two rows
     const cornerStyles = styleObjects(collectNodes(node)).filter(
       (s) => s.flex === 1 && s.alignItems === "center" && s.borderWidth === 1
     );
+    assert.ok(
+      cornerStyles.every((s) => s.flexDirection === "row"),
+      "wear % and temp side by side, not stacked"
+    );
+    // fixed-width temp slot: percentage never shifts dot<->number
+    const tempSlots = styleObjects(collectNodes(node)).filter(
+      (s) => s.width === 36 && s.alignItems === "center"
+    );
+    assert.equal(tempSlots.length, 4, "reserved temp slot per corner");
     assert.equal(cornerStyles.length, 4);
     // no highlighted ring on the worst corner (Sam 2026-12-23): all
     // four corners share the same neutral border
@@ -162,7 +171,7 @@ describe("TyrePanelView presentation", () => {
     assert.ok(texts.includes("(C4) · 12 LAPS"), "actual grade + age");
   });
 
-  it("compact: flex rows, big wear, reserved temp row, nothing clipped", () => {
+  it("compact: flex rows, wear+temp one row, fixed temp slot, nothing clipped", () => {
     // Compact height budget (390pt landscape): two flex rows + gap fit
     // the panel exactly; wrapped 48% boxes + header overflowed it and
     // clipped the bottom corners and their temp indication.
@@ -184,25 +193,29 @@ describe("TyrePanelView presentation", () => {
     const wearSizes = styles
       .map((s) => s.fontSize)
       .filter((f) => typeof f === "number");
-    assert.ok(Math.max(...wearSizes) >= 24, "worst wear big in compact");
-    assert.ok(wearSizes.includes(22), "compact wear 22, still above fuel 20");
-    // temp indication always has a reserved, visible row: number at
-    // 14 or a 10pt dot, never squeezed out of the box
+    assert.ok(Math.max(...wearSizes) >= 27, "worst wear big in compact");
+    assert.ok(wearSizes.includes(24), "compact wear 24, still above fuel 20");
+    // temp indication sits beside the percentage in a fixed-width
+    // slot (36, compact 32): dot and number swap without shifting it
     assert.ok(wearSizes.includes(12), "compact temp number 12");
     assert.ok(
-      styles.some((s) => s.height === 16 && s.alignItems === "center") &&
-        styles.some((s) => s.height === 13),
-      "reserved temp row height (16, compact 13)"
+      styles.some((s) => s.width === 36 && s.alignItems === "center") &&
+        styles.some((s) => s.width === 32),
+      "reserved temp slot width (36, compact 32)"
+    );
+    assert.ok(
+      corners.every((s) => s.flexDirection === "row"),
+      "compact corners are single rows too"
     );
     assert.ok(
       styles.some((s) => s.width === 9 && s.height === 9),
       "in-window dot 9pt"
     );
-    // content budget per compact corner: wear line + gap + temp row +
-    // vertical padding stays within a ~48pt row
-    const content = 26 + 2 + 13 + 2 * 2; // worst wear line, not regular
+    // content budget per compact corner: one row, so only the worst
+    // wear line + vertical padding count against the row height
+    const content = 29 + 2 * 2; // worst wear line + padding
     assert.ok(
-      content <= 45,
+      content <= 36,
       `compact worst corner content ${content}pt fits row`
     );
   });

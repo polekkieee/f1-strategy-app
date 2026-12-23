@@ -10,12 +10,12 @@ import { palette, radii, spacing, tabularNums } from "../../ui/theme";
 import { CompoundChipView, PanelView } from "./Panel";
 
 /**
- * One temperature indication per corner, always visible: a band-coloured
- * dot while the carcass temp sits in the 85–100°C window, the number
- * itself when it falls outside it. The row has a reserved height so the
- * indication can never be clipped out of the box (rig screenshot
- * 2026-12-21: percentages small, temp/dot nowhere to be seen, the 2%
- * corner cut off at the bottom). No SURF/CARC label rows.
+ * One temperature indication per corner, always visible, beside the
+ * wear percentage on a single row (Sam 2026-12-23: more horizontal
+ * than vertical room in the cell): a band-coloured dot while the
+ * carcass temp sits in the 85–100°C window, the number itself when it
+ * falls outside it. The slot has a reserved width so the percentage
+ * never shifts when dot and number swap. No SURF/CARC label rows.
  */
 function TempIndication({
   corner,
@@ -28,7 +28,7 @@ function TempIndication({
 }) {
   if (!hasData) {
     return (
-      <View style={[s.tempRow, compact && s.tempRowCompact]}>
+      <View style={[s.tempSlot, compact && s.tempSlotCompact]}>
         <View style={s.tempDot} />
       </View>
     );
@@ -36,7 +36,7 @@ function TempIndication({
   const temp = Math.round(corner.innerTemp || 0);
   const color = getTyreTempColor(corner.innerTemp);
   return (
-    <View style={[s.tempRow, compact && s.tempRowCompact]}>
+    <View style={[s.tempSlot, compact && s.tempSlotCompact]}>
       {temp >= 85 && temp <= 100 ? (
         <View style={[s.tempDot, { backgroundColor: color }]} />
       ) : (
@@ -115,10 +115,10 @@ export interface TyrePanelViewProps {
 /**
  * Right zone (top), radicaal rustig: the 2×2 wear grid with the worst
  * corner biggest (no highlighted ring: all corners share the same
- * neutral border). Wear % and the temp indication are the
- * main info per tyre, big and centred in each box. No corner labels:
- * position in the 2×2 is the corner. Compound + age live in the
- * accessibility label even when the visual header is off.
+ * neutral border). Per corner one row: wear % big on the left, temp
+ * indication in a fixed-width slot on the right, vertically centred.
+ * No corner labels: position in the 2×2 is the corner. Compound + age
+ * live in the accessibility label even when the visual header is off.
  */
 export function TyrePanelView({
   tyres,
@@ -203,22 +203,23 @@ const s = StyleSheet.create({
     backgroundColor: palette.bg,
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
+    flexDirection: "row",
     justifyContent: "center",
     alignItems: "center",
-    gap: spacing.xxs,
+    gap: spacing.sm,
   },
   cornerCompact: {
     paddingVertical: spacing.xxs,
   },
-  tempRow: {
-    // Reserved height: the temp/dot row exists even before data, so
-    // wear + temp always fit the box together.
-    height: 16,
+  tempSlot: {
+    // Reserved width: dot and "110°" take the same space, so the
+    // percentage beside it never shifts when they swap.
+    width: 36,
     alignItems: "center",
     justifyContent: "center",
   },
-  tempRowCompact: {
-    height: 13,
+  tempSlotCompact: {
+    width: 32,
   },
   tempDot: {
     width: 9,
@@ -239,22 +240,22 @@ const s = StyleSheet.create({
     lineHeight: 13,
   },
   wear: {
-    fontSize: 26,
-    lineHeight: 28,
+    fontSize: 28,
+    lineHeight: 30,
     fontWeight: "900",
     textAlign: "center",
     ...tabularNums,
   },
   wearCompact: {
-    fontSize: 22,
-    lineHeight: 24,
-  },
-  wearWorst: {
-    fontSize: 29,
-    lineHeight: 31,
-  },
-  wearWorstCompact: {
     fontSize: 24,
     lineHeight: 26,
+  },
+  wearWorst: {
+    fontSize: 31,
+    lineHeight: 33,
+  },
+  wearWorstCompact: {
+    fontSize: 27,
+    lineHeight: 29,
   },
 });
