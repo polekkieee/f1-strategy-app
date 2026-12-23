@@ -6,6 +6,7 @@
 // Practice and time-trial have no AI triggers (Sam's call, 2026-12-20).
 
 import { computeQualiCut } from "./sessionProfile.js";
+import { deriveRepairStop } from "./strategyGuardrails.js";
 
 export const TRIGGER_DEFINITIONS = [
   {
@@ -124,6 +125,7 @@ function summarize(state) {
     penaltyCount: (state.playerPenalties ?? []).length,
     totalPenaltySeconds: state.totalPenaltySeconds ?? 0,
     damageCount: (state.carDamage ?? []).length,
+    repairStopNeeded: deriveRepairStop(state).needed,
     rainSoon: rainSoon(state),
     insideCut: cut ? cut.insideCut : null,
     sessionStatus: state.sessionStatus ?? "",
@@ -170,6 +172,9 @@ export function detectTriggerEdges(prev, next) {
     edges.push({ key: "tyreCliff", reason: "Tyres past 60% wear" });
   }
   if (
+    // No undercut call on a repair stop: the wing change makes the
+    // stop too long. The damage trigger covers that decision.
+    !next.repairStopNeeded &&
     next.currentLap > 3 &&
     prev.gapAhead > 2.5 &&
     next.gapAhead > 0 &&

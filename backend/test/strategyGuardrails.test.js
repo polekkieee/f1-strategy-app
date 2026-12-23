@@ -642,3 +642,60 @@ test("pre-start future plan stays a plan untouched", () => {
   assert.deepEqual(violations, []);
   assert.equal(plan.lapToBox, 8);
 });
+
+// Sam's rig scenario 2026-12-23: front-wing damage, strategy correctly
+// said box, but the reasoning was "for the undercut" — computed with
+// the plain 22s pit loss a wing change cannot deliver.
+test("repair stop: undercut claim replaced by damage reason, stop kept", () => {
+  const state = {
+    ...baseState,
+    carDamage: ["Front Left Wing: 60", "Front Right Wing: 45"],
+  };
+  const { plan, violations, context } = validateRacePlan(
+    {
+      lapToBox: 10,
+      newTires: "Hard",
+      explanation: "box for the undercut",
+      confidence: "high",
+    },
+    state
+  );
+  assert.equal(context.repairStop.needed, true);
+  assert.equal(context.effectivePitLossSeconds, 30);
+  assert.equal(plan.lapToBox, 10);
+  assert.equal(plan.explanation, "damage repair stop");
+  assert.deepEqual(violations, ["undercut-claim-on-repair-stop"]);
+});
+
+test("counterexample: no damage, undercut claim stays allowed", () => {
+  const { plan, violations, context } = validateRacePlan(
+    {
+      lapToBox: 10,
+      newTires: "Hard",
+      explanation: "undercut ahead",
+      confidence: "high",
+    },
+    baseState
+  );
+  assert.equal(context.repairStop.needed, false);
+  assert.equal(context.effectivePitLossSeconds, 22);
+  assert.equal(plan.explanation, "undercut ahead");
+  assert.deepEqual(violations, []);
+});
+
+test("light wing damage below repair threshold: plain pit loss stands", () => {
+  const state = { ...baseState, carDamage: ["Front Left Wing: 5"] };
+  const { plan, violations, context } = validateRacePlan(
+    {
+      lapToBox: 10,
+      newTires: "Hard",
+      explanation: "undercut ahead",
+      confidence: "medium",
+    },
+    state
+  );
+  assert.equal(context.repairStop.needed, false);
+  assert.equal(context.effectivePitLossSeconds, 22);
+  assert.equal(plan.explanation, "undercut ahead");
+  assert.deepEqual(violations, []);
+});

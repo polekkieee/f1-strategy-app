@@ -37,7 +37,49 @@ export const STRATEGY_GUARDRAIL_CONFIG = {
   // Assumption, not measured telemetry: typical pit-lane time loss.
   // Only used to give the model the cost of a stop in context.
   assumedPitLossSeconds: 22,
+  // A stop that also replaces the front wing takes materially longer
+  // than a tyre-only stop. Assumption, not measured: a wing change
+  // adds roughly this many seconds on top of the normal pit loss
+  // (real stops run 5-10s longer; the game animation is in that
+  // range). Later measurable from real stops like the circuit
+  // constants. Rig 2026-12-23: strategy said box with wing damage
+  // "for the undercut" because every calculation used the plain 22s.
+  wingRepairExtraSeconds: 8,
+  // Below this front-wing damage percent a stop would not replace the
+  // wing (a scratch is not a repair stop), so the plain pit loss
+  // stands and an undercut claim stays possible.
+  wingRepairMinDamagePercent: 10,
 };
+
+// The only damage a pit stop can actually repair in the game is the
+// front wing; floor/diffuser/rear-wing damage rides along to the flag.
+const REPAIRABLE_COMPONENTS = new Set(["front left wing", "front right wing"]);
+
+/**
+ * Would a stop now also be a repair stop? Deterministic from the
+ * damage entries ("Front Left Wing: 40") and the config threshold.
+ */
+export function deriveRepairStop(state, config = STRATEGY_GUARDRAIL_CONFIG) {
+  const components = (state?.carDamage ?? [])
+    .map((entry) => {
+      const match = String(entry).match(/^(.+?):\s*(\d+(?:\.\d+)?)\s*$/);
+      return match
+        ? { component: match[1].trim(), percent: Number(match[2]) }
+        : null;
+    })
+    .filter(
+      (e) =>
+        e !== null &&
+        REPAIRABLE_COMPONENTS.has(e.component.toLowerCase()) &&
+        e.percent >= config.wingRepairMinDamagePercent
+    );
+  const needed = components.length > 0;
+  return {
+    needed,
+    components,
+    extraSeconds: needed ? config.wingRepairExtraSeconds : 0,
+  };
+}
 
 const SLICK_COMPOUNDS = new Set(["Soft", "Medium", "Hard"]);
 const WET_COMPOUNDS = new Set(["Inter", "Wet"]);
@@ -144,6 +186,7 @@ export function deriveRaceContext(state, config = STRATEGY_GUARDRAIL_CONFIG) {
   const safetyCarActive = /safety car/i.test(String(s.safetyCarStatus ?? ""))
     ? !/no safety car|formation/i.test(String(s.safetyCarStatus ?? ""))
     : false;
+  const repairStop = deriveRepairStop(s, config);
 
   return {
     family: s.sessionProfile?.family ?? "race",
@@ -184,6 +227,14 @@ export function deriveRaceContext(state, config = STRATEGY_GUARDRAIL_CONFIG) {
     hasDamage: (s.carDamage ?? []).length > 0,
     safetyCarActive,
     assumedPitLossSeconds: config.assumedPitLossSeconds,
+    // Repair stop: repairable front-wing damage above the threshold
+    // makes any stop longer. Every pit-loss calculation (damage
+    // break-even, rejoin slot, undercut window) must use the
+    // effective loss, or it promises an undercut a wing change
+    // cannot deliver.
+    repairStop,
+    effectivePitLossSeconds:
+      config.assumedPitLossSeconds + repairStop.extraSeconds,
   };
 }
 
@@ -279,7 +330,21 @@ export function validateRacePlan(
   if (context.totalLaps !== null) {
     lapToBox = Math.min(lapToBox, context.totalLaps);
   }
-  const corrected = { ...plan, lapToBox };
+  // A repair stop is never an undercut: the wing change makes the
+  // stop longer than the plain pit loss every undercut window is
+  // computed with (rig 2026-12-23: box with wing damage "for the
+  // undercut"). The stop itself may be right, so keep it and replace
+  // only the reasoning with the damage reason.
+  const softViolations = [];
+  let explanation = plan.explanation;
+  if (
+    context.repairStop.needed &&
+    /undercut/i.test(String(explanation ?? ""))
+  ) {
+    explanation = "damage repair stop";
+    softViolations.push("undercut-claim-on-repair-stop");
+  }
+  const corrected = { ...plan, lapToBox, explanation };
 
   const violations = [];
   // Before lights out there is no lap to box on: an immediate box call
@@ -296,10 +361,10 @@ export function validateRacePlan(
         ...corrected,
         lapToBox: plannedLap,
         explanation: `plan only before lights out${
-          plan.explanation ? `: ${plan.explanation}` : ""
+          explanation ? `: ${explanation}` : ""
         }`,
       },
-      violations: ["box-call-before-lights-out"],
+      violations: ["box-call-before-lights-out", ...softViolations],
       context,
     };
   }
@@ -365,7 +430,7 @@ export function validateRacePlan(
   }
 
   if (violations.length === 0) {
-    return { plan: corrected, violations, context };
+    return { plan: corrected, violations: softViolations, context };
   }
   return {
     plan: context.mandatoryStopPending
@@ -376,7 +441,7 @@ export function validateRacePlan(
             ? "stay out, monitor damage"
             : "stay out, no stop needed"
         ),
-    violations,
+    violations: [...violations, ...softViolations],
     context,
   };
 }

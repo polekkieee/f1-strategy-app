@@ -51,7 +51,15 @@ export interface RejoinScenario {
 }
 
 export interface RejoinProjection {
+  // Effective pit loss: includes front-wing repair time when a repair
+  // stop is needed (repairStop), so the slot is honest.
   assumedPitLossSeconds: number;
+  basePitLossSeconds?: number;
+  repairStop?: {
+    needed: boolean;
+    components: { component: string; percent: number }[];
+    extraSeconds: number;
+  };
   gameRejoinPosition: number | null;
   undercutOpportunity: boolean;
   gapAheadSeconds: number | null;
