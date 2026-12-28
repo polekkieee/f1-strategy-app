@@ -11,7 +11,8 @@ const TONE_COLORS = {
   neutral: palette.muted,
 } as const;
 
-/** Qualifying left zone: clock is the scarce resource, cut is relative. */
+/** Qualifying left zone: clock is the scarce resource, cut is relative.
+ * The session plan lives in the centre strategy panel, not here. */
 export function QualiPanelView({
   quali,
   compact = false,
@@ -33,7 +34,7 @@ export function QualiPanelView({
         {quali.clockText}
       </Text>
       <View style={s.row}>
-        <Text style={s.position}>{quali.positionText}</Text>
+        <Text style={[s.position, compact && s.positionCompact]}>{quali.positionText}</Text>
         <Text style={s.best}>{quali.bestText}</Text>
       </View>
       <Text style={s.cut} numberOfLines={1} adjustsFontSizeToFit>
@@ -42,14 +43,15 @@ export function QualiPanelView({
       <Text
         style={[s.margin, { color: TONE_COLORS[quali.marginTone] }]}
         numberOfLines={1}
+        adjustsFontSizeToFit
       >
         {quali.marginText}
       </Text>
       <View style={s.spacer} />
-      <Text style={s.meta} numberOfLines={1}>
+      <Text style={s.meta} numberOfLines={1} adjustsFontSizeToFit>
         {quali.trafficText}
       </Text>
-      <Text style={s.meta} numberOfLines={1}>
+      <Text style={s.meta} numberOfLines={1} adjustsFontSizeToFit>
         {quali.setsText}
       </Text>
     </PanelView>
@@ -92,12 +94,12 @@ export const SectorPanel = memo(SectorPanelView);
 const s = StyleSheet.create({
   clock: {
     color: palette.text,
-    fontSize: 56,
+    fontSize: 48,
     fontWeight: "900",
     letterSpacing: 0.4,
     ...tabularNums,
   },
-  clockCompact: { fontSize: 42 },
+  clockCompact: { fontSize: 36 },
   row: {
     flexDirection: "row",
     alignItems: "baseline",
@@ -106,10 +108,11 @@ const s = StyleSheet.create({
   },
   position: {
     color: palette.text,
-    fontSize: 34,
+    fontSize: 28,
     fontWeight: "900",
     ...tabularNums,
   },
+  positionCompact: { fontSize: 24 },
   best: {
     color: palette.muted,
     fontSize: 16,
@@ -125,7 +128,7 @@ const s = StyleSheet.create({
     ...tabularNums,
   },
   margin: {
-    fontSize: 20,
+    fontSize: 17,
     fontWeight: "900",
     marginTop: spacing.xs,
     ...tabularNums,

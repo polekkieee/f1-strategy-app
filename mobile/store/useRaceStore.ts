@@ -210,6 +210,8 @@ export interface RaceState {
   } | null;
   penaltiesResyncPending: boolean;
   qualiRun: QualiRun | null;
+  qualiPlan: QualiPlan | null;
+  qualiPlanMemory: QualiPlanMemory | null;
   circuitConstants: Record<string, unknown>;
   sessionAnalysis: SessionAnalysis | null;
 }
@@ -344,6 +346,42 @@ export interface QualiRun {
   weakestProvenance?: "measured" | "seed" | "assumed";
   setsLeft?: number;
   freshSetsLeft?: number;
+}
+
+/** Backend quali session plan (backend/qualiPlan.js). */
+export interface QualiPlanRun {
+  index: number;
+  role: "banker" | "middle" | "final" | "only";
+  departAtTimeLeftSeconds: number;
+  departClock: string;
+  departInSeconds: number;
+  pushStartClock: string;
+  compound: string;
+  setWearPercent: number | null;
+  setLapDeltaMs: number | null;
+}
+
+export interface QualiPlan {
+  available: boolean;
+  reason: string | null;
+  runs: QualiPlanRun[];
+  summary: string;
+  runCount?: number;
+  cutNote?: string | null;
+  rainNote?: string | null;
+  compoundNote?: string | null;
+  constraintNote?: string | null;
+  trafficNote?: string | null;
+  weakestProvenance?: "measured" | "seed" | "assumed";
+}
+
+/** Engineer memory from backend state: survives reload/reconnect. */
+export interface QualiPlanMemory {
+  sessionKey: string;
+  decision: "proposed" | "approved" | "ignored";
+  approvedSignature: string | null;
+  approvedPlan: QualiPlan | null;
+  completedRuns: { role: string; departClock: string; compound: string }[];
 }
 
 export interface MarshalZone {
@@ -523,6 +561,8 @@ export const initialRaceState: RaceState = {
   lastFlashback: null,
   penaltiesResyncPending: false,
   qualiRun: null,
+  qualiPlan: null,
+  qualiPlanMemory: null,
   circuitConstants: {},
   sessionAnalysis: null,
 };
@@ -618,6 +658,7 @@ export interface TyreSet {
   // faster); null when the packet does not carry it.
   lapDeltaTimeMs?: number | null;
   recommendedSessionCode?: number | null;
+  fitted?: boolean; // on the car now; counts as a usable set
 }
 
 export function parseDamage(s: string) {

@@ -230,8 +230,9 @@ export function computeQualiRun(state, constants = {}, config = {}) {
   };
 
   const sets = state.availableTires ?? [];
-  const freshSets = sets.filter((s) => (s.wear ?? 100) <= 5);
-  const bestSetDeltaMs = sets.reduce(
+  // Fresh set to box FOR: fitted set excluded (already on car).
+  const freshSets = sets.filter((s) => !s.fitted && (s.wear ?? 100) <= 5);
+  const bestSetDeltaMs = sets.filter((s) => !s.fitted).reduce(
     (best, s) =>
       num(s.lapDeltaTimeMs) !== null &&
       (best === null || s.lapDeltaTimeMs < best)

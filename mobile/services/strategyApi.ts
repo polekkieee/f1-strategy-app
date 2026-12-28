@@ -33,3 +33,16 @@ export async function sendAdviceFeedback(
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
 }
+
+/** Record approve/ignore in backend session state (engineer memory). */
+export async function sendQualiPlanDecision(
+  decision: "approved" | "ignored",
+  fetchFn: typeof fetch = fetch
+): Promise<void> {
+  const res = await fetchFn(`${getHttpUrl()}/api/quali-plan-decision`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ decision }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+}

@@ -273,7 +273,7 @@ const formatTyreSets = (sets = []) =>
     ? sets
         .map(
           (t) =>
-            `${formatCompound(t.visualCompound, t.actualCompound)} (${t.wear}% worn, usable life ${t.usableLife} laps)`
+            `${formatCompound(t.visualCompound, t.actualCompound)}${t.fitted ? " (fitted)" : ""} (${t.wear}% worn, usable life ${t.usableLife} laps)`
         )
         .join("; ")
     : "unknown";

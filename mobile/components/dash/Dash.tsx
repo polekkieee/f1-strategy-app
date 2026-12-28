@@ -17,7 +17,12 @@ import { useSettingsStore } from "../../store/useSettingsStore";
 import { useStrategyStore } from "../../store/useStrategyStore";
 import { usePostRaceStore } from "../../store/usePostRaceStore";
 import { useAnalysisStore } from "../../store/useAnalysisStore";
+import {
+  decisionForSession,
+  useQualiPlanStore,
+} from "../../store/useQualiPlanStore";
 import { useNow } from "../../hooks/useNow";
+import { sendQualiPlanDecision } from "../../services/strategyApi";
 import {
   buildDashData,
   dashTier,
@@ -55,6 +60,8 @@ export interface DashViewProps {
   onOpenSummary: () => void;
   showAnalysis?: boolean;
   onOpenAnalysis?: () => void;
+  onApprovePlan?: () => void;
+  onIgnorePlan?: () => void;
 }
 
 /**
@@ -79,6 +86,8 @@ export function DashView({
   onOpenSummary,
   showAnalysis = false,
   onOpenAnalysis,
+  onApprovePlan,
+  onIgnorePlan,
 }: DashViewProps) {
   const stale = data.connection.stale;
   const pad = dashPadding(insets, { compact, portrait });
@@ -160,6 +169,8 @@ export function DashView({
               verdict={data.verdict}
               pace={data.pace}
               onGenerate={onGenerate}
+              onApprovePlan={onApprovePlan}
+              onIgnorePlan={onIgnorePlan}
             />
           </View>
           <View style={s.portraitBlock}>{leftPanel}</View>
@@ -193,6 +204,8 @@ export function DashView({
             pace={data.pace}
             compact={compact}
             onGenerate={onGenerate}
+            onApprovePlan={onApprovePlan}
+            onIgnorePlan={onIgnorePlan}
           />
         </View>
         <View style={[s.colCar, compact && s.colCarCompact]}>
@@ -310,6 +323,8 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
       packetCount: s.packetCount,
       gamePaused: s.gamePaused,
       qualiRun: s.qualiRun,
+      qualiPlan: s.qualiPlan,
+      qualiPlanMemory: s.qualiPlanMemory,
       sessionAnalysis: s.sessionAnalysis,
       isConnected: s.isConnected,
       lastUpdateMs: s.lastUpdateMs,
@@ -333,10 +348,39 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
   const openSettings = useSettingsStore((s) => s.openSettings);
   const openSummary = usePostRaceStore((s) => s.openSummary);
   const openAnalysis = useAnalysisStore((s) => s.openAnalysis);
+  const planStore = useQualiPlanStore(
+    useShallow((s) => ({
+      sessionKey: s.sessionKey,
+      decision: s.decision,
+      approvedSignature: s.approvedSignature,
+    }))
+  );
+  const approvePlan = useQualiPlanStore((s) => s.approve);
+  const ignorePlan = useQualiPlanStore((s) => s.ignore);
+  const planSessionKey = `${race.sessionUID ?? ""}:${race.sessionProfile?.sessionTypeId ?? ""}`;
 
+  // Engineer memory: backend decision (survives reload/reconnect)
+  // wins; local store is the optimistic mirror until the snapshot
+  // confirms it.
+  const backendMemory =
+    race.qualiPlanMemory?.sessionKey === planSessionKey
+      ? race.qualiPlanMemory
+      : null;
   const data = useMemo(
-    () => buildDashData(race, strategy, showActualCompound, now),
-    [race, strategy, showActualCompound, now]
+    () =>
+      buildDashData(race, strategy, showActualCompound, now, {
+        decision:
+          backendMemory?.decision ??
+          decisionForSession(planStore, planSessionKey),
+        approvedSignature:
+          backendMemory?.approvedSignature ??
+          (planStore.sessionKey === planSessionKey
+            ? planStore.approvedSignature
+            : null),
+        completedRoles: backendMemory?.completedRuns.map((r) => r.role) ?? [],
+        approvedPlan: backendMemory?.approvedPlan ?? null,
+      }),
+    [race, strategy, showActualCompound, now, planStore, planSessionKey, backendMemory]
   );
 
   // Analysis lives in practice, in the garage, or after the session;
@@ -362,6 +406,14 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
       onOpenSummary={openSummary}
       showAnalysis={showAnalysis}
       onOpenAnalysis={openAnalysis}
+      onApprovePlan={() => {
+        approvePlan(planSessionKey, data.verdict.plan?.signature ?? "");
+        void sendQualiPlanDecision("approved").catch(() => {});
+      }}
+      onIgnorePlan={() => {
+        ignorePlan(planSessionKey);
+        void sendQualiPlanDecision("ignored").catch(() => {});
+      }}
     />
   );
 }

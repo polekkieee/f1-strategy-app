@@ -6,6 +6,7 @@ import { sessionProfileForTypeId } from "./sessionProfile.js";
 import { computeRejoinProjection } from "./rejoinTraffic.js";
 import { deriveRacePhase } from "./racePhase.js";
 import { computeQualiRun } from "./qualiRunCalculator.js";
+import { computeQualiPlan, updateQualiPlanMemory } from "./qualiPlan.js";
 import { updateSessionAnalysis } from "./sessionAnalysis.js";
 
 const { PACKET_IDS } = F1_25_CONSTANTS;
@@ -805,7 +806,11 @@ function handleTyreSets(state, tyreSetsData) {
     state.timestamp = getPacketTimestamp(tyreSetsData);
     state.availableTires = [];
     (tyreSetsData.m_tyreSetData ?? []).forEach((set) => {
-      if (set && !set.m_fitted && set.m_available) {
+      // Include the fitted set: in short quali Sam has 2 usable
+      // softs (one fitted, one in garage) and the plan must use
+      // both. Consumers that mean "pit to a different set"
+      // (guardrails, run calculator) filter on `fitted`.
+      if (set && (set.m_fitted || set.m_available)) {
         state.availableTires.push({
           ...resolveTyreCompounds(set),
           wear: set.m_wear,
@@ -815,6 +820,7 @@ function handleTyreSets(state, tyreSetsData) {
           // faster). Null when the packet does not carry it.
           lapDeltaTimeMs: numOrNull(set.m_lapDeltaTime),
           recommendedSessionCode: numOrNull(set.m_recommendedSession),
+          fitted: Boolean(set.m_fitted),
         });
       }
     });
@@ -917,6 +923,25 @@ function dispatchPacket(state, packet) {
     state.sessionProfile?.family === "qualifying" &&
     !state.sessionProfile?.isOneShot
       ? computeQualiRun(state, state.circuitConstants ?? {})
+      : null;
+  // Session plan (qualiPlan.js): proposed at quali start, recomputed
+  // per packet so red flag / rain / a missed run reshape it live.
+  // One-shot gets no plan: single flying lap, calm dash only.
+  state.qualiPlan =
+    state.sessionProfile?.family === "qualifying" &&
+    !state.sessionProfile?.isOneShot
+      ? computeQualiPlan(state, state.circuitConstants ?? {})
+      : null;
+  // Engineer memory upkeep: new session re-proposes, approved runs
+  // the driver actually went out for get marked completed.
+  state.qualiPlanMemory =
+    state.sessionProfile?.family === "qualifying" &&
+    !state.sessionProfile?.isOneShot
+      ? updateQualiPlanMemory(state.qualiPlanMemory, {
+          sessionKey: `${state.sessionUID ?? ""}:${state.sessionProfile?.sessionTypeId ?? ""}`,
+          driverStatus: state.driverStatus,
+          sessionTimeLeft: state.sessionTimeLeft,
+        })
       : null;
   // Deterministic stint/session analysis (sessionAnalysis.js): samples
   // per completed lap, facts for dash sheet and future voice engineer.

@@ -176,6 +176,7 @@ export function deriveRaceContext(state, config = STRATEGY_GUARDRAIL_CONFIG) {
   const availableCompounds = [
     ...new Set(
       (s.availableTires ?? [])
+        .filter((t) => !t?.fitted) // fitted set is not a pit option
         .map((t) => t?.visualCompound)
         .filter((name) => ALL_COMPOUNDS.has(name))
     ),
@@ -480,7 +481,25 @@ const LAP_TYPE_BY_DRIVER_STATUS = {
 export function deriveQualiContext(state) {
   const s = state ?? {};
   const driverStatus = Number.isInteger(s.driverStatus) ? s.driverStatus : -1;
-  const lapType = LAP_TYPE_BY_DRIVER_STATUS[driverStatus] ?? "unknown";
+  let lapType = LAP_TYPE_BY_DRIVER_STATUS[driverStatus] ?? "unknown";
+  // Lap-kind refinement (Sam rig 2026-12-28: PUSH on a clear in-lap,
+  // 4:22 left, rain worsening). driverStatus alone can lag the
+  // driver's intent: a "flying" lap running far off push pace at
+  // this lap distance is a cooldown/in-lap, not a push lap. Compare
+  // elapsed lap time with the distance-expected time at best pace.
+  if (
+    (lapType === "flying" || lapType === "on-track") &&
+    Number.isFinite(s.bestLapTime) && s.bestLapTime > 0 &&
+    Number.isFinite(s.trackLength) && s.trackLength > 0 &&
+    Number.isFinite(s.lapDistance) && s.lapDistance > s.trackLength * 0.15 &&
+    Number.isFinite(s.currentLapTimeMs) && s.currentLapTimeMs > 0
+  ) {
+    const expectedSeconds = (s.lapDistance / s.trackLength) * s.bestLapTime;
+    const elapsedSeconds = s.currentLapTimeMs / 1000;
+    if (elapsedSeconds > expectedSeconds + Math.max(4, expectedSeconds * 0.12)) {
+      lapType = "in";
+    }
+  }
   const inPitLane =
     (Number.isInteger(s.pitStatusCode) && s.pitStatusCode > 0) ||
     s.pitStatus === "pitting";
@@ -519,6 +538,12 @@ export function deriveQualiContext(state) {
         ? s.sessionTimeLeft
         : null,
     cut: computeQualiCut(s),
+    position: Number.isInteger(s.playerPosition) && s.playerPosition > 0
+      ? s.playerPosition
+      : null,
+    rain: (s.weatherForecast ?? [])
+      .filter((f) => (f?.RainPercentage ?? 0) >= 30 && (f?.TimeOffsetMinutes ?? 99) <= 10)
+      .sort((a, b) => a.TimeOffsetMinutes - b.TimeOffsetMinutes)[0] ?? null,
     carsOnFlyingLap: Number.isFinite(s.carsOnFlyingLap)
       ? s.carsOnFlyingLap
       : null,
@@ -549,15 +574,32 @@ export function qualiFallbackAdvice(context) {
     }
     switch (context.lapType) {
       case "flying":
-        return { ...base, action: "PUSH", explanation: "flying lap, push now" };
+        return { ...base, action: "PUSH", explanation: "finish the lap — started before the flag, it counts" };
       case "out":
         return { ...base, action: "PREP", explanation: "out lap, prep tyres" };
-      case "in":
+      case "in": {
+        // In-lap verdict is a session assessment, not a push call:
+        // where we stand, what the weather does to the rest.
+        if (context.rain && context.cut?.insideCut === true) {
+          return {
+            ...base,
+            action: "BOX_THIS_LAP",
+            explanation: `in lap — ${context.position ? `P${context.position} ` : ""}safe inside the cut, rain worsening, no more dry runs`,
+          };
+        }
+        if (context.rain) {
+          return {
+            ...base,
+            action: "BOX_THIS_LAP",
+            explanation: "in lap — box, rain worsening",
+          };
+        }
         return {
           ...base,
           action: "BOX_THIS_LAP",
           explanation: "in lap, box this lap",
         };
+      }
       default:
         return {
           ...base,
@@ -593,6 +635,24 @@ export function validateQualiAdvice(advice, state) {
         : "track-advice-while-in-garage"
     );
   }
+  // Aborting a valid flying lap for "insufficient time for out+lap"
+  // is garage logic applied mid-lap (Sam rig 2026-12-28: ABORT RUN
+  // with 0:26 left while already on the flying lap). A lap started
+  // before the flag counts; finish it. ABORT stays legal on an
+  // invalid lap or an out lap that cannot reach the line in time.
+  const lapSeconds =
+    Number.isFinite(state?.bestLapTime) && state.bestLapTime > 0
+      ? state.bestLapTime
+      : 60;
+  if (
+    advice.action === "ABORT_RUN" &&
+    context.lapType === "flying" &&
+    context.currentLapValid !== false &&
+    context.timeLeftSeconds !== null &&
+    context.timeLeftSeconds < lapSeconds
+  ) {
+    violations.push("abort-valid-flying-lap");
+  }
   // Pushing a lap that is already invalidated can never set a time.
   if (
     advice.action === "PUSH" &&
@@ -600,6 +660,16 @@ export function validateQualiAdvice(advice, state) {
     context.currentLapValid === false
   ) {
     violations.push("push-on-invalid-lap");
+  }
+  // PUSH only exists on an actual flying lap (Sam rig 2026-12-28:
+  // PUSH "finish the lap" on a clear in-lap in worsening rain).
+  // In/out/cooldown laps get their state-fitting fallback instead.
+  if (
+    advice.action === "PUSH" &&
+    context.location === "track" &&
+    context.lapType !== "flying"
+  ) {
+    violations.push("push-not-flying-lap");
   }
   if (advice.compound !== "Current") {
     const { availableCompounds } = deriveRaceContext(state);

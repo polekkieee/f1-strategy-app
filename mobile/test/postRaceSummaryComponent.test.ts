@@ -364,4 +364,13 @@ describe("Post-Race Summary Sheet Component (Seam 2)", () => {
     good.props.onPress();
     assert.deepEqual(verdicts, ["good"]);
   });
+  it("feedback resets per session: a new race asks again", async () => {
+    const { feedbackForSession } =
+      await import("../components/PostRaceSummarySheet");
+    const given = { sessionUID: "uid-1", verdict: "good" as const };
+    assert.equal(feedbackForSession(given, "uid-1"), "good");
+    // Next race, new sessionUID: no verdict carried over.
+    assert.equal(feedbackForSession(given, "uid-2"), null);
+    assert.equal(feedbackForSession(null, "uid-2"), null);
+  });
 });
