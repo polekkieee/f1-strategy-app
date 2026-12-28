@@ -85,8 +85,22 @@ function adviceSummary(advice = {}) {
   };
 }
 
+/** Archive a monthly file once it passes this size; entries are never dropped. */
+export const ADVICE_LOG_MAX_BYTES = 10 * 1024 * 1024;
+
+/** Monthly log file name, e.g. advice-log-2026-12.jsonl (UTC month of entry). */
+export function adviceLogFileName(atMs) {
+  const d = new Date(atMs);
+  const month = String(d.getUTCMonth() + 1).padStart(2, "0");
+  return `advice-log-${d.getUTCFullYear()}-${month}.jsonl`;
+}
+
 /**
- * Create a logger appending JSONL to <dir>/advice-log.jsonl.
+ * Create a logger appending JSONL to <dir>/advice-log-YYYY-MM.jsonl.
+ * Rotation is by month, plus a size cap: a monthly file over
+ * ADVICE_LOG_MAX_BYTES is renamed to advice-log-YYYY-MM.<ts>.jsonl
+ * before the next append. Nothing is ever deleted, so the cross-session
+ * eval dataset survives; entries keep their sessionUID either way.
  * `appendLine` is injectable for tests; the default creates the
  * directory lazily and never throws into the race path — a full disk
  * must not take the dash down.
@@ -95,24 +109,49 @@ export function createAdviceLogger({
   dir = defaultLogDir(),
   now = () => Date.now(),
   appendLine,
+  maxBytes = ADVICE_LOG_MAX_BYTES,
 } = {}) {
-  const filePath = path.join(dir, "advice-log.jsonl");
   let entries = 0;
+  let entriesThisSession = 0;
+  let currentSessionUID = "";
   let lastError = null;
   // Latest race advice awaiting an outcome, per session.
   let pending = null;
 
+  const filePathFor = (atMs) => path.join(dir, adviceLogFileName(atMs));
+
   const append =
     appendLine ??
-    ((line) => {
+    ((line, atMs) => {
       fs.mkdirSync(dir, { recursive: true });
+      const filePath = filePathFor(atMs);
+      try {
+        if (fs.statSync(filePath).size > maxBytes) {
+          const stamp = new Date(atMs).toISOString().replace(/[:.]/g, "-");
+          fs.renameSync(
+            filePath,
+            filePath.replace(/\.jsonl$/, `.${stamp}.jsonl`)
+          );
+        }
+      } catch {
+        // No file yet, or archive failed: append anyway so no entry is
+        // lost; rotation retries on the next write.
+      }
       fs.appendFileSync(filePath, line + "\n", "utf8");
     });
 
   function write(entry) {
     try {
-      append(JSON.stringify(entry));
+      append(JSON.stringify(entry), now());
       entries += 1;
+      const uid = entry.context?.sessionUID ?? entry.sessionUID ?? "";
+      if (uid) {
+        if (uid !== currentSessionUID) {
+          currentSessionUID = uid;
+          entriesThisSession = 0;
+        }
+        entriesThisSession += 1;
+      }
       lastError = null;
       return true;
     } catch (error) {
@@ -242,10 +281,13 @@ export function createAdviceLogger({
     observeState,
     recordFeedback,
     get filePath() {
-      return filePath;
+      return filePathFor(now());
     },
     get entriesWritten() {
       return entries;
+    },
+    get entriesThisSession() {
+      return entriesThisSession;
     },
     get lastError() {
       return lastError;

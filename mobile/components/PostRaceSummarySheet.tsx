@@ -199,12 +199,30 @@ export function PostRaceSummaryView({
   );
 }
 
+export type FeedbackState = {
+  sessionUID: string;
+  verdict: "good" | "bad";
+} | null;
+
+/**
+ * Feedback belongs to one session only. The sheet component mounts once
+ * and never unmounts, so keying the verdict by sessionUID is what makes
+ * every new race ask GOOD/BAD again instead of showing "noted" forever.
+ */
+export function feedbackForSession(
+  feedback: FeedbackState,
+  sessionUID: string
+): "good" | "bad" | null {
+  return feedback && feedback.sessionUID === sessionUID
+    ? feedback.verdict
+    : null;
+}
+
 export function PostRaceSummarySheet() {
   const insets = useSafeAreaInsets();
-  const [feedbackGiven, setFeedbackGiven] = useState<"good" | "bad" | null>(
-    null
-  );
+  const [feedback, setFeedback] = useState<FeedbackState>(null);
   const sessionUID = useRaceStore((s) => s.sessionUID);
+  const feedbackGiven = feedbackForSession(feedback, sessionUID);
   const isOpen = usePostRaceStore((s) => s.isSummaryOpen);
   const closeSummary = usePostRaceStore((s) => s.closeSummary);
 
@@ -241,7 +259,7 @@ export function PostRaceSummarySheet() {
       onClose={closeSummary}
       feedbackGiven={feedbackGiven}
       onFeedback={(verdict) => {
-        setFeedbackGiven(verdict);
+        setFeedback({ sessionUID, verdict });
         // Fire-and-forget: feedback must never block the summary.
         sendAdviceFeedback(verdict, sessionUID).catch(() => {});
       }}

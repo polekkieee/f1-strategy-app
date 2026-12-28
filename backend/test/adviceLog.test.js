@@ -1,6 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { createAdviceLogger, summarizeAdviceContext } from "../adviceLog.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {
+  createAdviceLogger,
+  summarizeAdviceContext,
+  adviceLogFileName,
+} from "../adviceLog.js";
 
 const state = (over = {}) => ({
   sessionUID: "uid-1",
@@ -149,6 +156,43 @@ describe("advice log", () => {
     });
     assert.equal(logger.entriesWritten, 0);
     assert.match(logger.lastError, /disk full/);
+  });
+
+  it("entriesThisSession resets when the sessionUID changes", () => {
+    const { logger } = makeLogger();
+    logger.recordAdvice({ source: "manual", advice: raceAdvice(9), state: state() });
+    logger.recordFeedback({ verdict: "good", sessionUID: "uid-1", state: state() });
+    assert.equal(logger.entriesThisSession, 2);
+    logger.recordAdvice({
+      source: "manual",
+      advice: raceAdvice(9),
+      state: state({ sessionUID: "uid-2" }),
+    });
+    assert.equal(logger.entriesThisSession, 1);
+    assert.equal(logger.entriesWritten, 3);
+  });
+
+  it("rotates by month and archives over the size cap without losing entries", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pitai-advice-log-"));
+    let clock = Date.parse("2026-12-28T12:00:00Z");
+    const logger = createAdviceLogger({ dir, now: () => clock, maxBytes: 10 });
+    logger.recordFeedback({ verdict: "good", sessionUID: "uid-1", state: state() });
+    // Second write: file already over cap, archived first, entry still lands.
+    logger.recordFeedback({ verdict: "bad", sessionUID: "uid-1", state: state() });
+    clock = Date.parse("2027-01-05T12:00:00Z");
+    logger.recordFeedback({ verdict: "good", sessionUID: "uid-2", state: state({ sessionUID: "uid-2" }) });
+
+    const files = fs.readdirSync(dir).sort();
+    assert.equal(files.filter((f) => f.startsWith("advice-log-2026-12")).length, 2);
+    assert.ok(files.includes("advice-log-2027-01.jsonl"));
+    const totalLines = files.reduce(
+      (n, f) => n + fs.readFileSync(path.join(dir, f), "utf8").trim().split("\n").length,
+      0
+    );
+    assert.equal(totalLines, 3);
+    assert.equal(logger.filePath, path.join(dir, "advice-log-2027-01.jsonl"));
+    assert.equal(adviceLogFileName(clock), "advice-log-2027-01.jsonl");
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   it("context summary keeps unknowns null instead of inventing", () => {

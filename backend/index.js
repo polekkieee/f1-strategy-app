@@ -41,6 +41,7 @@ app.get("/health", (req, res) => {
     adviceLog: {
       file: adviceLogger.filePath,
       entriesWritten: adviceLogger.entriesWritten,
+      entriesThisSession: adviceLogger.entriesThisSession,
       lastError: adviceLogger.lastError,
     },
     telemetry: {
