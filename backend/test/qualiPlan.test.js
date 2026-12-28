@@ -210,3 +210,66 @@ describe("quali plan engineer memory", () => {
     assert.deepEqual(missed.completedRuns, []);
   });
 });
+
+describe("quali plan compound logic (Sam rig 2026-12-28)", () => {
+  it("dry quali never plans inter/medium ahead of soft: 1 soft, 7 sets, 10% rain", () => {
+    const plan = computeQualiPlan(
+      state({
+        sessionTimeLeft: 17 * 60,
+        weather: "Overcast",
+        weatherForecast: [{ RainPercentage: 10, TimeOffsetMinutes: 5 }],
+        availableTires: [
+          { visualCompound: "Soft", wear: 0, lapDeltaTimeMs: -600 },
+          { visualCompound: "Medium", wear: 0, lapDeltaTimeMs: 900 },
+          { visualCompound: "Medium", wear: 5, lapDeltaTimeMs: 1000 },
+          { visualCompound: "Inter", wear: 0, lapDeltaTimeMs: 4000 },
+          { visualCompound: "Inter", wear: 0, lapDeltaTimeMs: 4100 },
+          { visualCompound: "Wet", wear: 0, lapDeltaTimeMs: 8000 },
+          { visualCompound: "Hard", wear: 0, lapDeltaTimeMs: 1800 },
+        ],
+      })
+    );
+    assert.equal(plan.available, true);
+    const compounds = plan.runs.map((r) => r.compound);
+    assert.ok(!compounds.includes("Inter"), compounds.join(","));
+    assert.ok(!compounds.includes("Wet"), compounds.join(","));
+    assert.equal(compounds[compounds.length - 1], "Soft");
+    assert.match(plan.compoundNote, /Only 1 soft set/);
+  });
+
+  it("banker uses a used soft when softs exist for every run", () => {
+    const plan = computeQualiPlan(state());
+    assert.ok(plan.runs.every((r) => r.compound === "Soft"));
+    assert.equal(plan.compoundNote, null);
+  });
+
+  it("actually wet now: inter sets enter the plan, slicks do not", () => {
+    const plan = computeQualiPlan(
+      state({
+        weather: "Light Rain",
+        availableTires: [
+          { visualCompound: "Soft", wear: 0, lapDeltaTimeMs: -600 },
+          { visualCompound: "Inter", wear: 0, lapDeltaTimeMs: 0 },
+          { visualCompound: "Inter", wear: 10, lapDeltaTimeMs: 300 },
+          { visualCompound: "Wet", wear: 0, lapDeltaTimeMs: 900 },
+        ],
+      })
+    );
+    assert.equal(plan.available, true);
+    assert.ok(plan.runs.every((r) => r.compound !== "Soft"));
+    assert.equal(plan.runs[plan.runs.length - 1].compound, "Inter");
+  });
+
+  it("empty track pulls the banker forward, final run unchanged", () => {
+    const busy = computeQualiPlan(state({ sessionTimeLeft: 17 * 60, carsOnFlyingLap: 6 }));
+    const empty = computeQualiPlan(state({ sessionTimeLeft: 17 * 60, carsOnFlyingLap: 0 }));
+    assert.ok(empty.runs[0].departInSeconds <= 60, String(empty.runs[0].departInSeconds));
+    assert.ok(empty.runs[0].departInSeconds < busy.runs[0].departInSeconds);
+    assert.equal(
+      empty.runs[empty.runs.length - 1].departAtTimeLeftSeconds,
+      busy.runs[busy.runs.length - 1].departAtTimeLeftSeconds
+    );
+    assert.match(empty.trafficNote, /Track empty/);
+    assert.equal(busy.trafficNote, null);
+  });
+});

@@ -743,7 +743,7 @@ export function buildCenterPlan(
     (r) => completed.has(r.role) && !plan.runs.some((c) => c.role === r.role)
   );
   const runs = [...toRuns(snapshotDone), ...toRuns(plan.runs)];
-  const notes = [plan.cutNote, plan.rainNote].filter(Boolean).join(" ");
+  const notes = [plan.compoundNote, plan.trafficNote, plan.cutNote, plan.rainNote].filter(Boolean).join(" ");
 
   if (decision === "proposed") {
     return {

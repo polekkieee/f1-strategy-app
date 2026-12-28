@@ -351,6 +351,8 @@ export interface QualiPlan {
   runCount?: number;
   cutNote?: string | null;
   rainNote?: string | null;
+  compoundNote?: string | null;
+  trafficNote?: string | null;
   weakestProvenance?: "measured" | "seed" | "assumed";
 }
 

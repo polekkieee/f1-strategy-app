@@ -76,38 +76,46 @@ export function formatSessionClock(totalSeconds) {
 }
 
 /**
- * Rank usable sets worst→best for run assignment: banker on the worst
- * usable set, final run on the best. The game's own lapDeltaTimeMs
- * (negative = faster) is the primary key when present; wear breaks
- * ties and stands in when the delta is missing. Softs first in the
- * dry; a wet forecast flips preference to inter/wet sets if present.
+ * Compound family of a set. Dry qualifying is slicks only: an inter
+ * banker in the dry (Sam's rig, 2026-12-28: banker INTER, middle
+ * MEDIUM, final SOFT at 10% rain) is mechanically worst-set-first
+ * nonsense — the banker still has to set a representative time.
+ * Inters/wets only enter the plan when it is actually wet now;
+ * rain merely forecast pulls the final slick run forward instead.
  */
-function rankSets(sets, cfg, wetExpected) {
-  const usable = (sets ?? []).filter(
-    (s) => s && (num(s.wear) ?? 100) <= cfg.usableWearMaxPercent
-  );
-  const compoundRank = (s) => {
-    const c = (s.visualCompound ?? "").toLowerCase();
-    if (wetExpected) {
-      if (c.includes("wet")) return 0;
-      if (c.includes("inter")) return 1;
-      return 2;
-    }
-    if (c.includes("soft")) return 0;
-    if (c.includes("medium")) return 1;
-    if (c.includes("hard")) return 2;
-    return 3; // inter/wet in the dry: last resort
-  };
-  return usable
+function compoundFamily(set) {
+  const c = (set?.visualCompound ?? "").toLowerCase();
+  if (c.includes("soft")) return "soft";
+  if (c.includes("medium")) return "medium";
+  if (c.includes("hard")) return "hard";
+  if (c.includes("inter")) return "inter";
+  if (c.includes("wet")) return "wet";
+  return "unknown";
+}
+
+const DRY_RANK = { soft: 0, medium: 1, hard: 2 };
+const WET_RANK = { inter: 0, wet: 1 };
+
+/**
+ * Rank usable sets best-first within the compounds that make sense
+ * for the conditions: dry = slicks only (soft, then medium, then
+ * hard), wet now = inter/wet only. The game's lapDeltaTimeMs
+ * (negative = faster) orders sets of one compound; wear stands in.
+ */
+function rankSets(sets, cfg, wetNow) {
+  const ranks = wetNow ? WET_RANK : DRY_RANK;
+  return (sets ?? [])
+    .filter((s) => s && (num(s.wear) ?? 100) <= cfg.usableWearMaxPercent)
     .map((s) => ({
       visualCompound: s.visualCompound ?? "Unknown",
+      family: compoundFamily(s),
       wear: num(s.wear),
       lapDeltaTimeMs: num(s.lapDeltaTimeMs),
-      compoundRank: compoundRank(s),
     }))
+    .filter((s) => s.family in ranks)
     .sort((a, b) => {
-      if (a.compoundRank !== b.compoundRank)
-        return a.compoundRank - b.compoundRank;
+      if (ranks[a.family] !== ranks[b.family])
+        return ranks[a.family] - ranks[b.family];
       const da = a.lapDeltaTimeMs ?? (a.wear ?? 0) * 20;
       const db = b.lapDeltaTimeMs ?? (b.wear ?? 0) * 20;
       return da - db; // best first
@@ -219,11 +227,17 @@ export function computeQualiPlan(state, constants = {}, config = {}) {
     }
   }
 
-  const ranked = rankSets(state.availableTires, cfg, wetExpected);
+  // Actually wet now (not merely forecast): only then do inter/wet
+  // sets belong in the plan. Forecast rain keeps slicks and pulls
+  // the final run before the rain instead.
+  const wetNow = /rain|storm/i.test(String(state.weather ?? ""));
+  const ranked = rankSets(state.availableTires, cfg, wetNow);
   if (ranked.length === 0) {
     return unavailable(
       "no-sets",
-      "No usable sets left — run on the fitted set."
+      wetNow
+        ? "No usable inter/wet sets left — run on the fitted set."
+        : "No usable slick sets left — run on the fitted set."
     );
   }
 
@@ -264,6 +278,41 @@ export function computeQualiPlan(state, constants = {}, config = {}) {
     });
   }
 
+  // Honest compound note when softs ran out: medium/hard runs are a
+  // sets shortage, not a strategy choice, and the user should know
+  // the banker/middle time will not be representative.
+  let compoundNote = null;
+  if (!wetNow && runs.some((r) => compoundFamily({ visualCompound: r.compound }) !== "soft")) {
+    const softSets = ranked.filter((s) => s.family === "soft").length;
+    compoundNote =
+      softSets === 0
+        ? "No soft sets left — plan runs on harder slicks, times will not be representative."
+        : `Only ${softSets} soft set${softSets === 1 ? "" : "s"} — saved for the final run, earlier runs on harder slicks.`;
+  }
+
+  // Empty-track window: a long garage wait for the banker while
+  // nobody is on a flying lap wastes the clearest track of the
+  // session. Pull the banker to the next minute boundary (stable
+  // target, countdown reaches zero); middle/final stay anchored.
+  let trafficNote = null;
+  if (
+    runs.length > 1 &&
+    runs[0].departInSeconds > 180 &&
+    num(state.carsOnFlyingLap) === 0
+  ) {
+    const target = Math.floor((timeLeft - 1) / 60) * 60;
+    if (target > runs[1].departAtTimeLeftSeconds) {
+      runs[0] = {
+        ...runs[0],
+        departAtTimeLeftSeconds: round1(target),
+        departClock: formatSessionClock(target),
+        departInSeconds: round1(timeLeft - target),
+        pushStartClock: formatSessionClock(Math.max(0, target - outLapSeconds)),
+      };
+      trafficNote = "Track empty — banker pulled forward, final run unchanged.";
+    }
+  }
+
   const cut = computeQualiCut(state);
   const cutNote =
     cut?.insideCut === true && cut.marginSeconds !== null
@@ -293,6 +342,8 @@ export function computeQualiPlan(state, constants = {}, config = {}) {
     summary,
     cutNote,
     rainNote,
+    compoundNote,
+    trafficNote,
     cycleSeconds: round1(cycleSeconds),
     paceLapSeconds: round1(paceLapSeconds),
     weakestProvenance: weakest([

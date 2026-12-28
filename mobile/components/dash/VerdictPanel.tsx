@@ -95,7 +95,7 @@ export function VerdictPanelView({
             compact && s.whyCompact,
             verdict.error ? s.error : null,
           ]}
-          numberOfLines={2}
+          numberOfLines={verdict.plan ? 1 : 2}
         >
           {reason}
         </Text>
@@ -147,7 +147,7 @@ export function VerdictPanelView({
         </View>
       ) : null}
 
-      <View style={s.spacer} />
+      <View style={[s.spacer, verdict.plan ? s.spacerPlan : null]} />
       {verdict.plan ? null : <PaceBar pace={pace} compact={compact} />}
 
       {verdict.showGenerate ? (
@@ -197,7 +197,7 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: spacing.lg,
-    minHeight: 52,
+    minHeight: 44,
   },
   headlineRowCompact: {
     minHeight: 44,
@@ -246,8 +246,10 @@ const s = StyleSheet.create({
     fontWeight: "800",
   },
   planBlock: {
-    marginTop: spacing.md,
-    gap: spacing.xs,
+    marginTop: spacing.sm,
+    gap: 2,
+    flexShrink: 1,
+    minHeight: 0,
   },
   planRunRow: {
     flexDirection: "row",
@@ -256,17 +258,19 @@ const s = StyleSheet.create({
   },
   planRunLabel: {
     color: palette.text,
-    fontSize: 16,
+    fontSize: 15,
+    lineHeight: 19,
     fontWeight: "900",
     letterSpacing: 0.6,
-    minWidth: 110,
+    minWidth: 104,
     ...tabularNums,
   },
   planRunOut: {
     color: palette.accent,
-    fontSize: 16,
+    fontSize: 15,
+    lineHeight: 19,
     fontWeight: "900",
-    minWidth: 92,
+    minWidth: 88,
     ...tabularNums,
   },
   planRunCompound: {
@@ -286,11 +290,12 @@ const s = StyleSheet.create({
   planButtons: {
     flexDirection: "row",
     gap: spacing.md,
-    marginTop: spacing.sm,
+    marginTop: spacing.xs,
+    flexShrink: 0,
   },
   approveBtn: {
     flex: 1,
-    minHeight: 52,
+    minHeight: 44,
     backgroundColor: palette.accent,
     borderRadius: radii.md,
     alignItems: "center",
@@ -304,7 +309,7 @@ const s = StyleSheet.create({
   },
   ignoreBtn: {
     flex: 1,
-    minHeight: 52,
+    minHeight: 44,
     borderColor: palette.border,
     borderWidth: 1,
     borderRadius: radii.md,
@@ -320,6 +325,9 @@ const s = StyleSheet.create({
   spacer: {
     flex: 1,
     minHeight: spacing.sm,
+  },
+  spacerPlan: {
+    minHeight: 0,
   },
   generateBtn: {
     minHeight: 60,
