@@ -278,3 +278,28 @@ test("grid rows carry gap to leader", () => {
   assert.equal(a.grid[0].gapToLeaderSeconds, 0);
   assert.equal(a.grid[1].gapToLeaderSeconds, 1.197);
 });
+
+test("analysis payload always emits the fields the sheet reads (empty and single lap)", () => {
+  const state = createInitialState();
+  const empty = computeSessionAnalysis(state, []);
+  for (const key of [
+    "available", "sampleCount", "stints", "currentStint", "conclusions",
+    "verdict", "sectorLossSeconds", "bestSectorTimes",
+    "theoreticalBestSeconds", "grid", "setup",
+  ]) assert.ok(key in empty, key);
+  assert.ok("known" in empty.setup && "balanceProxy" in empty.setup && "note" in empty.setup);
+
+  const single = computeSessionAnalysis(state, [sample(1)]);
+  const stint = single.currentStint;
+  assert.ok(stint.tempWindowC.min < stint.tempWindowC.max);
+  for (const corner of stint.corners) {
+    assert.ok(corner.tempWindowC.min < corner.tempWindowC.max);
+    assert.ok("lapsToWearThreshold" in corner);
+    assert.ok("wearThresholdPercent" in corner);
+  }
+  for (const key of ["pace", "fuel", "ers", "axleWear", "lapsData"]) {
+    assert.ok(key in stint, key);
+  }
+  assert.ok("avgHarvestedPerLapJ" in stint.ers && "netPerLapJ" in stint.ers);
+  assert.ok("lapsUsed" in stint.pace && "lapsExcluded" in stint.pace);
+});
