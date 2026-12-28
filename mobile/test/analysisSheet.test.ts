@@ -128,6 +128,16 @@ describe("AnalysisSheet", () => {
     });
     const all = texts(el).join(" | ");
     for (const page of ANALYSIS_PAGES) assert.ok(all.includes(page), page);
+    assert.deepEqual([...ANALYSIS_PAGES], [
+      "Grid",
+      "Overview",
+      "Tyres",
+      "Pace",
+      "Fuel & ERS",
+      "Setup",
+    ]);
+    assert.ok(all.includes("MONITOR"));
+    assert.ok(!all.includes("ANALYSIS"));
     assert.ok(all.includes("Fuel use is 1.8 kg/lap."));
     assert.ok(all.includes("Hamilton"));
     assert.ok(all.includes("1:19.998"));
@@ -205,7 +215,7 @@ describe("AnalysisSheet", () => {
   });
 });
 
-describe("ANALYSE button visibility", () => {
+describe("MONITOR button visibility", () => {
   const base = {
     connection: { kind: "live", label: "LIVE" } as never,
     lapText: "LAP 3",
@@ -219,11 +229,11 @@ describe("ANALYSE button visibility", () => {
     const shown = texts(
       createElement(StatusStripView, { ...base, showAnalysis: true })
     );
-    assert.ok(shown.includes("ANALYSE"));
+    assert.ok(shown.includes("MONITOR"));
     const hidden = texts(
       createElement(StatusStripView, { ...base, showAnalysis: false })
     );
-    assert.ok(!hidden.includes("ANALYSE"));
+    assert.ok(!hidden.includes("MONITOR"));
   });
 });
 

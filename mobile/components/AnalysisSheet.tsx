@@ -22,11 +22,11 @@ import {
 import { formatLapTime } from "../utils/format";
 
 export const ANALYSIS_PAGES = [
+  "Grid",
   "Overview",
   "Tyres",
   "Pace",
   "Fuel & ERS",
-  "Grid",
   "Setup",
 ] as const;
 
@@ -218,7 +218,7 @@ export interface AnalysisContentViewProps {
 
 /**
  * Near-full-screen stint/session analysis. Swipeable pages, opened
- * only from the garage/practice/end-of-session ANALYSE button; the
+ * only from the garage/practice/end-of-session MONITOR button; the
  * dash itself never changes while driving. All numbers come from the
  * backend fact block (sessionAnalysis.js) — no local maths, no
  * highlight on the worst tyre, lap times always m:ss.mmm.
@@ -330,6 +330,71 @@ export function AnalysisContentView({
   const lastLap = lapsData.at(-1)?.lap;
 
   const pages = [
+    pageShell(
+      "grid",
+      "Grid",
+      grid.length > 0 ? (
+        <View>
+          <View style={[s.gridRow, s.gridHeader]}>
+            <Text style={[s.gridCell, s.colPos, s.gridHeaderText]}>Pos</Text>
+            <Text style={[s.gridCell, s.colName, s.gridHeaderText]}>Name</Text>
+            <Text style={[s.gridCell, s.colTyre, s.gridHeaderText]}>Tyre</Text>
+            <Text style={[s.gridCell, s.colAge, s.gridHeaderText]}>Age</Text>
+            <Text style={[s.gridCell, s.colBest, s.gridHeaderText]}>
+              Best lap
+            </Text>
+            <Text style={[s.gridCell, s.colGap, s.gridHeaderText]}>Gap</Text>
+          </View>
+          {[...grid]
+            .sort((a, b) => (a.position ?? 99) - (b.position ?? 99))
+            .map((car) => (
+              <View
+                key={`${car.position ?? "car"}-${car.name ?? ""}`}
+                style={[s.gridRow, car.isPlayer && s.gridRowPlayer]}
+              >
+                <Text style={[s.gridCell, s.colPos]}>
+                  {car.position !== null ? `P${car.position}` : "—"}
+                </Text>
+                <Text style={[s.gridCell, s.colName]} numberOfLines={1}>
+                  {car.isPlayer ? `${car.name ?? "You"} (YOU)` : car.name ?? "—"}
+                </Text>
+                <View style={[s.colTyre, s.tyreCell]}>
+                  <View
+                    style={[
+                      s.compoundCircle,
+                      { borderColor: compoundColor(car.compound) },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        s.compoundLetter,
+                        { color: compoundColor(car.compound) },
+                      ]}
+                    >
+                      {compoundLetter(car.compound)}
+                    </Text>
+                  </View>
+                </View>
+                <Text style={[s.gridCell, s.colAge]}>
+                  {fmt(car.tyreAgeLaps, 0)}
+                </Text>
+                <Text style={[s.gridCell, s.colBest]}>
+                  {formatLapTime(car.bestLapSeconds)}
+                </Text>
+                <Text style={[s.gridCell, s.colGap]}>
+                  {car.gapToLeaderSeconds == null
+                    ? "—"
+                    : car.gapToLeaderSeconds <= 0.0005
+                      ? "leader"
+                      : `+${car.gapToLeaderSeconds.toFixed(3)}`}
+                </Text>
+              </View>
+            ))}
+        </View>
+      ) : (
+        empty("No grid comparison data in this session yet.")
+      )
+    ),
     pageShell(
       "overview",
       "Overview",
@@ -492,71 +557,6 @@ export function AnalysisContentView({
       )
     ),
     pageShell(
-      "grid",
-      "Grid",
-      grid.length > 0 ? (
-        <View>
-          <View style={[s.gridRow, s.gridHeader]}>
-            <Text style={[s.gridCell, s.colPos, s.gridHeaderText]}>Pos</Text>
-            <Text style={[s.gridCell, s.colName, s.gridHeaderText]}>Name</Text>
-            <Text style={[s.gridCell, s.colTyre, s.gridHeaderText]}>Tyre</Text>
-            <Text style={[s.gridCell, s.colAge, s.gridHeaderText]}>Age</Text>
-            <Text style={[s.gridCell, s.colBest, s.gridHeaderText]}>
-              Best lap
-            </Text>
-            <Text style={[s.gridCell, s.colGap, s.gridHeaderText]}>Gap</Text>
-          </View>
-          {[...grid]
-            .sort((a, b) => (a.position ?? 99) - (b.position ?? 99))
-            .map((car) => (
-              <View
-                key={`${car.position ?? "car"}-${car.name ?? ""}`}
-                style={[s.gridRow, car.isPlayer && s.gridRowPlayer]}
-              >
-                <Text style={[s.gridCell, s.colPos]}>
-                  {car.position !== null ? `P${car.position}` : "—"}
-                </Text>
-                <Text style={[s.gridCell, s.colName]} numberOfLines={1}>
-                  {car.isPlayer ? `${car.name ?? "You"} (YOU)` : car.name ?? "—"}
-                </Text>
-                <View style={[s.colTyre, s.tyreCell]}>
-                  <View
-                    style={[
-                      s.compoundCircle,
-                      { borderColor: compoundColor(car.compound) },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        s.compoundLetter,
-                        { color: compoundColor(car.compound) },
-                      ]}
-                    >
-                      {compoundLetter(car.compound)}
-                    </Text>
-                  </View>
-                </View>
-                <Text style={[s.gridCell, s.colAge]}>
-                  {fmt(car.tyreAgeLaps, 0)}
-                </Text>
-                <Text style={[s.gridCell, s.colBest]}>
-                  {formatLapTime(car.bestLapSeconds)}
-                </Text>
-                <Text style={[s.gridCell, s.colGap]}>
-                  {car.gapToLeaderSeconds == null
-                    ? "—"
-                    : car.gapToLeaderSeconds <= 0.0005
-                      ? "leader"
-                      : `+${car.gapToLeaderSeconds.toFixed(3)}`}
-                </Text>
-              </View>
-            ))}
-        </View>
-      ) : (
-        empty("No grid comparison data in this session yet.")
-      )
-    ),
-    pageShell(
       "setup",
       "Setup",
       <>
@@ -591,10 +591,10 @@ export function AnalysisContentView({
       ]}
     >
       <View style={s.header}>
-        <Text style={s.title}>ANALYSIS</Text>
+        <Text style={s.title}>MONITOR</Text>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Close analysis"
+          accessibilityLabel="Close monitor"
           onPress={onClose}
           style={({ pressed }) => [s.closeBtn, pressed && s.pressed]}
         >
