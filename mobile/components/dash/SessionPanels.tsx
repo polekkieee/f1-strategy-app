@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { QualiData, SectorData } from "../../utils/dashData";
 import { palette, spacing, tabularNums } from "../../ui/theme";
 import { PanelView } from "./Panel";
@@ -15,9 +15,13 @@ const TONE_COLORS = {
 export function QualiPanelView({
   quali,
   compact = false,
+  onApprovePlan,
+  onIgnorePlan,
 }: {
   quali: QualiData;
   compact?: boolean;
+  onApprovePlan?: () => void;
+  onIgnorePlan?: () => void;
 }) {
   return (
     <PanelView compact={compact}>
@@ -46,6 +50,35 @@ export function QualiPanelView({
         {quali.marginText}
       </Text>
       <View style={s.spacer} />
+      {/* Session plan: fixed-height reserved line, always present in
+          quali so the panel never shifts when a plan appears. */}
+      <View style={s.planRow}>
+        <Text
+          style={[s.plan, { color: TONE_COLORS[quali.planTone] }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+        >
+          {quali.planText ?? " "}
+        </Text>
+        {quali.planShowApprove ? (
+          <>
+            <Pressable
+              style={s.planButton}
+              onPress={onApprovePlan}
+              accessibilityLabel="Approve quali plan"
+            >
+              <Text style={s.planButtonText}>APPROVE</Text>
+            </Pressable>
+            <Pressable
+              style={s.planButtonGhost}
+              onPress={onIgnorePlan}
+              accessibilityLabel="Ignore quali plan"
+            >
+              <Text style={s.planButtonGhostText}>IGNORE</Text>
+            </Pressable>
+          </>
+        ) : null}
+      </View>
       <Text style={s.meta} numberOfLines={1}>
         {quali.trafficText}
       </Text>
@@ -138,6 +171,44 @@ const s = StyleSheet.create({
     letterSpacing: 0.6,
     marginTop: spacing.xs,
     ...tabularNums,
+  },
+  planRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    minHeight: 34,
+  },
+  plan: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: "900",
+    letterSpacing: 0.4,
+    ...tabularNums,
+  },
+  planButton: {
+    backgroundColor: palette.accent,
+    borderRadius: 8,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  planButtonText: {
+    color: palette.bg,
+    fontSize: 12,
+    fontWeight: "900",
+    letterSpacing: 0.6,
+  },
+  planButtonGhost: {
+    borderColor: palette.border,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  planButtonGhostText: {
+    color: palette.muted,
+    fontSize: 12,
+    fontWeight: "900",
+    letterSpacing: 0.6,
   },
   sectorRow: {
     flexDirection: "row",

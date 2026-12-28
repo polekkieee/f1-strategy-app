@@ -210,6 +210,7 @@ export interface RaceState {
   } | null;
   penaltiesResyncPending: boolean;
   qualiRun: QualiRun | null;
+  qualiPlan: QualiPlan | null;
   circuitConstants: Record<string, unknown>;
   sessionAnalysis: SessionAnalysis | null;
 }
@@ -300,6 +301,30 @@ export interface QualiRun {
   weakestProvenance?: "measured" | "seed" | "assumed";
   setsLeft?: number;
   freshSetsLeft?: number;
+}
+
+/** Backend quali session plan (backend/qualiPlan.js). */
+export interface QualiPlanRun {
+  index: number;
+  role: "banker" | "middle" | "final" | "only";
+  departAtTimeLeftSeconds: number;
+  departClock: string;
+  departInSeconds: number;
+  pushStartClock: string;
+  compound: string;
+  setWearPercent: number | null;
+  setLapDeltaMs: number | null;
+}
+
+export interface QualiPlan {
+  available: boolean;
+  reason: string | null;
+  runs: QualiPlanRun[];
+  summary: string;
+  runCount?: number;
+  cutNote?: string | null;
+  rainNote?: string | null;
+  weakestProvenance?: "measured" | "seed" | "assumed";
 }
 
 export interface MarshalZone {
@@ -479,6 +504,7 @@ export const initialRaceState: RaceState = {
   lastFlashback: null,
   penaltiesResyncPending: false,
   qualiRun: null,
+  qualiPlan: null,
   circuitConstants: {},
   sessionAnalysis: null,
 };

@@ -1,0 +1,169 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { computeQualiPlan, formatSessionClock } from "../qualiPlan.js";
+import { sessionProfileForTypeId } from "../sessionProfile.js";
+
+// Design 2026-12-28: engineer proposes the quali plan at session
+// start, user decides, plan recomputes on red flag / rain / missed
+// run. Deterministic: runs counted back from the flag, banker first
+// on the worst usable set, final run latest on the best set.
+const state = (over = {}) => ({
+  sessionProfile: sessionProfileForTypeId(5), // Q1, cut P15
+  sessionTimeLeft: 18 * 60,
+  trackName: "Silverstone",
+  trackLength: 5891,
+  bestLapTime: 88,
+  lastLapTime: 89,
+  driverStatus: 0, // garage
+  availableTires: [
+    { visualCompound: "Soft", wear: 0, lapDeltaTimeMs: -600 },
+    { visualCompound: "Soft", wear: 10, lapDeltaTimeMs: -200 },
+    { visualCompound: "Soft", wear: 35, lapDeltaTimeMs: 300 },
+    { visualCompound: "Medium", wear: 0, lapDeltaTimeMs: 900 },
+  ],
+  gridBestLapTimes: [],
+  weatherForecast: [],
+  redFlagActive: false,
+  chequeredFlag: false,
+  ...over,
+});
+
+describe("quali plan", () => {
+  it("Q1 full session: 3 runs, banker first on worst set, final latest on best", () => {
+    const plan = computeQualiPlan(state());
+    assert.equal(plan.available, true);
+    assert.equal(plan.runCount, 3);
+    assert.deepEqual(
+      plan.runs.map((r) => r.role),
+      ["banker", "middle", "final"]
+    );
+    // Worst usable soft first, best soft last.
+    assert.equal(plan.runs[0].setLapDeltaMs, 300);
+    assert.equal(plan.runs[2].setLapDeltaMs, -600);
+    // Departures count down toward the flag; final departure leaves
+    // out-lap + margin before it.
+    assert.ok(plan.runs[0].departAtTimeLeftSeconds > plan.runs[1].departAtTimeLeftSeconds);
+    assert.ok(plan.runs[1].departAtTimeLeftSeconds > plan.runs[2].departAtTimeLeftSeconds);
+    assert.ok(plan.runs[2].departAtTimeLeftSeconds < 150);
+    assert.match(plan.summary, /3 runs: banker \d+:\d\d on soft/);
+    assert.equal(plan.weakestProvenance, "assumed");
+  });
+
+  it("session start without a timed lap: assumed pace, labelled", () => {
+    const plan = computeQualiPlan(state({ bestLapTime: 0, lastLapTime: 0 }));
+    assert.equal(plan.available, true);
+    assert.equal(plan.provenance.pace, "assumed");
+    assert.ok(plan.paceLapSeconds > 60 && plan.paceLapSeconds < 140);
+  });
+
+  it("short quali / shootout: fewer runs fit the clock", () => {
+    const plan = computeQualiPlan(
+      state({
+        sessionProfile: sessionProfileForTypeId(10), // Sprint Shootout 1
+        sessionTimeLeft: 12 * 60,
+      })
+    );
+    assert.equal(plan.available, true);
+    assert.ok(plan.runCount >= 1 && plan.runCount <= 3);
+    assert.equal(plan.cutPosition, 15);
+  });
+
+  it("late in the session: one final run, then honest too-late", () => {
+    const one = computeQualiPlan(state({ sessionTimeLeft: 240 }));
+    assert.equal(one.available, true);
+    assert.equal(one.runCount, 1);
+    assert.equal(one.runs[0].role, "only");
+    assert.equal(one.runs[0].setLapDeltaMs, -600); // best set
+
+    const late = computeQualiPlan(state({ sessionTimeLeft: 60 }));
+    assert.equal(late.available, false);
+    assert.equal(late.reason, "too-late");
+  });
+
+  it("missed run recomputes: clock shrinks, plan drops the banker", () => {
+    const early = computeQualiPlan(state());
+    const later = computeQualiPlan(state({ sessionTimeLeft: 9 * 60 }));
+    assert.ok(later.runCount < early.runCount);
+    // Remaining runs still end on the best set.
+    assert.equal(later.runs[later.runs.length - 1].setLapDeltaMs, -600);
+  });
+
+  it("one-shot quali and shootout get no plan", () => {
+    for (const id of [9, 14]) {
+      const plan = computeQualiPlan(
+        state({ sessionProfile: sessionProfileForTypeId(id) })
+      );
+      assert.equal(plan.available, false);
+      assert.equal(plan.reason, "one-shot");
+      assert.deepEqual(plan.runs, []);
+    }
+  });
+
+  it("red flag pauses the plan instead of scheduling through it", () => {
+    const plan = computeQualiPlan(state({ redFlagActive: true }));
+    assert.equal(plan.available, false);
+    assert.equal(plan.reason, "red-flag");
+    assert.match(plan.summary, /paused/);
+  });
+
+  it("rain inside the session pulls the final run forward", () => {
+    const dry = computeQualiPlan(state());
+    const wet = computeQualiPlan(
+      state({
+        weatherForecast: [{ RainPercentage: 80, TimeOffsetMinutes: 10 }],
+      })
+    );
+    assert.equal(wet.available, true);
+    assert.ok(
+      wet.runs[wet.runs.length - 1].departAtTimeLeftSeconds >
+        dry.runs[dry.runs.length - 1].departAtTimeLeftSeconds
+    );
+    assert.match(wet.rainNote, /pulled forward/);
+  });
+
+  it("cut context: safe inside says final run only if needed", () => {
+    const gridBestLapTimes = Array.from({ length: 18 }, (_, i) => 88 + i * 0.4);
+    const plan = computeQualiPlan(state({ gridBestLapTimes }));
+    // Cut P15 = 93.6, player best 88: safely inside.
+    assert.match(plan.cutNote, /Inside cut by 5\.6s/);
+  });
+
+  it("no usable sets and missing data answer honestly", () => {
+    const noSets = computeQualiPlan(
+      state({ availableTires: [{ visualCompound: "Soft", wear: 90 }] })
+    );
+    assert.equal(noSets.available, false);
+    assert.equal(noSets.reason, "no-sets");
+
+    assert.equal(computeQualiPlan(state({ trackLength: null })).reason, "no-track");
+    assert.equal(
+      computeQualiPlan(state({ sessionProfile: sessionProfileForTypeId(15) }))
+        .reason,
+      "not-qualifying"
+    );
+    assert.equal(
+      computeQualiPlan(state({ chequeredFlag: true })).reason,
+      "flag-fallen"
+    );
+  });
+
+  it("measured constants raise provenance", () => {
+    const measured = (value) => ({ value, provenance: "measured", samples: 3 });
+    const plan = computeQualiPlan(state(), {
+      pitEntryDistance: measured(5400),
+      pitExitDistance: measured(300),
+      pitLaneInSeconds: measured(12),
+      garageSeconds: measured(6),
+      pitLaneOutSeconds: measured(12),
+      inLapFactor: measured(1.1),
+      outLapFactor: measured(1.08),
+    });
+    assert.equal(plan.weakestProvenance, "measured");
+  });
+
+  it("formatSessionClock renders m:ss", () => {
+    assert.equal(formatSessionClock(754), "12:34");
+    assert.equal(formatSessionClock(65), "1:05");
+    assert.equal(formatSessionClock(-1), "—");
+  });
+});

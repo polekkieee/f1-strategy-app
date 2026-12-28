@@ -154,6 +154,9 @@ export function createInitialState() {
     // per-circuit constants for the current track (circuitConstants.js,
     // injected by index.js; {} = nothing measured yet).
     qualiRun: null,
+    // Quali session plan (qualiPlan.js): proposed run schedule,
+    // recomputed per packet; null outside qualifying/one-shot.
+    qualiPlan: null,
     circuitConstants: {},
     // Deterministic stint/session analysis (sessionAnalysis.js).
     // _analysisBook is collector bookkeeping; sessionAnalysis is the

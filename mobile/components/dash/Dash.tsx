@@ -17,6 +17,10 @@ import { useSettingsStore } from "../../store/useSettingsStore";
 import { useStrategyStore } from "../../store/useStrategyStore";
 import { usePostRaceStore } from "../../store/usePostRaceStore";
 import { useAnalysisStore } from "../../store/useAnalysisStore";
+import {
+  decisionForSession,
+  useQualiPlanStore,
+} from "../../store/useQualiPlanStore";
 import { useNow } from "../../hooks/useNow";
 import {
   buildDashData,
@@ -55,6 +59,8 @@ export interface DashViewProps {
   onOpenSummary: () => void;
   showAnalysis?: boolean;
   onOpenAnalysis?: () => void;
+  onApprovePlan?: () => void;
+  onIgnorePlan?: () => void;
 }
 
 /**
@@ -79,6 +85,8 @@ export function DashView({
   onOpenSummary,
   showAnalysis = false,
   onOpenAnalysis,
+  onApprovePlan,
+  onIgnorePlan,
 }: DashViewProps) {
   const stale = data.connection.stale;
   const pad = dashPadding(insets, { compact, portrait });
@@ -126,7 +134,12 @@ export function DashView({
     (data.family === "race" || data.family === "unknown");
   const leftPanel =
     data.family === "qualifying" ? (
-      <QualiPanel quali={data.quali} compact={compact} />
+      <QualiPanel
+        quali={data.quali}
+        compact={compact}
+        onApprovePlan={onApprovePlan}
+        onIgnorePlan={onIgnorePlan}
+      />
     ) : data.family === "time-trial" || data.family === "practice" ? (
       <SectorPanel sectors={data.sectors} compact={compact} />
     ) : (
@@ -310,6 +323,7 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
       packetCount: s.packetCount,
       gamePaused: s.gamePaused,
       qualiRun: s.qualiRun,
+      qualiPlan: s.qualiPlan,
       sessionAnalysis: s.sessionAnalysis,
       isConnected: s.isConnected,
       lastUpdateMs: s.lastUpdateMs,
@@ -333,10 +347,27 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
   const openSettings = useSettingsStore((s) => s.openSettings);
   const openSummary = usePostRaceStore((s) => s.openSummary);
   const openAnalysis = useAnalysisStore((s) => s.openAnalysis);
+  const planStore = useQualiPlanStore(
+    useShallow((s) => ({
+      sessionKey: s.sessionKey,
+      decision: s.decision,
+      approvedSignature: s.approvedSignature,
+    }))
+  );
+  const approvePlan = useQualiPlanStore((s) => s.approve);
+  const ignorePlan = useQualiPlanStore((s) => s.ignore);
+  const planSessionKey = `${race.sessionUID ?? ""}:${race.sessionProfile?.sessionTypeId ?? ""}`;
 
   const data = useMemo(
-    () => buildDashData(race, strategy, showActualCompound, now),
-    [race, strategy, showActualCompound, now]
+    () =>
+      buildDashData(race, strategy, showActualCompound, now, {
+        decision: decisionForSession(planStore, planSessionKey),
+        approvedSignature:
+          planStore.sessionKey === planSessionKey
+            ? planStore.approvedSignature
+            : null,
+      }),
+    [race, strategy, showActualCompound, now, planStore, planSessionKey]
   );
 
   // Analysis lives in practice, in the garage, or after the session;
@@ -362,6 +393,10 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
       onOpenSummary={openSummary}
       showAnalysis={showAnalysis}
       onOpenAnalysis={openAnalysis}
+      onApprovePlan={() =>
+        approvePlan(planSessionKey, data.quali.planSignature ?? "")
+      }
+      onIgnorePlan={() => ignorePlan(planSessionKey)}
     />
   );
 }

@@ -640,6 +640,84 @@ export interface QualiData {
   marginTone: "good" | "bad" | "neutral";
   trafficText: string;
   setsText: string;
+  /** Session-plan line (qualiPlan.js); null = nothing to show. */
+  planText: string | null;
+  planTone: "good" | "warn" | "neutral";
+  /** Proposal awaiting one-tap approval (garage only). */
+  planShowApprove: boolean;
+  planSignature: string | null;
+}
+
+export interface QualiPlanDecisionInput {
+  decision: "proposed" | "approved" | "ignored";
+  approvedSignature: string | null;
+}
+
+/** Material identity of a plan: run count, roles, departure clocks. */
+export function qualiPlanSignature(
+  plan: DashRaceInput["qualiPlan"]
+): string | null {
+  if (!plan?.available || plan.runs.length === 0) return null;
+  return plan.runs
+    .map((r) => `${r.role}@${r.departClock}:${r.compound}`)
+    .join("|");
+}
+
+function buildQualiPlan(
+  race: DashRaceInput,
+  hasData: boolean,
+  decisionInput?: QualiPlanDecisionInput
+): Pick<QualiData, "planText" | "planTone" | "planShowApprove" | "planSignature"> {
+  const none = {
+    planText: null,
+    planTone: "neutral" as const,
+    planShowApprove: false,
+    planSignature: null,
+  };
+  const plan = race.qualiPlan;
+  // One-shot: no plan ever (backend already nulls it; belt and braces).
+  if (!hasData || !plan || race.sessionProfile?.isOneShot) return none;
+  const decision = decisionInput?.decision ?? "proposed";
+  if (decision === "ignored") return none;
+  if (!plan.available) {
+    // Honest pause states (red flag, too late) still surface quietly.
+    return { ...none, planText: plan.summary.toUpperCase() };
+  }
+  const signature = qualiPlanSignature(plan);
+  const inGarage = race.driverStatus === 0;
+  if (decision === "proposed") {
+    const outs = plan.runs.map((r) => r.departClock).join(" / ");
+    return {
+      planText: `PLAN ${plan.runs.length} RUN${plan.runs.length === 1 ? "" : "S"} · OUT ${outs}`,
+      planTone: "neutral",
+      // Approve where the decision is made: in the garage, one tap.
+      planShowApprove: inGarage,
+      planSignature: signature,
+    };
+  }
+  // Approved: guard the plan. Next future departure counts down on
+  // this fixed line; a materially reshaped plan says so once.
+  const updated =
+    decisionInput?.approvedSignature != null &&
+    signature !== decisionInput.approvedSignature;
+  const next = plan.runs.find((r) => r.departInSeconds > 0);
+  const due = plan.runs[plan.runs.length - 1];
+  let text: string;
+  let tone: QualiData["planTone"] = "good";
+  if (next) {
+    text = `NEXT ${next.role.toUpperCase()} OUT IN ${formatClock(next.departInSeconds)} · ${next.compound.toUpperCase()}`;
+  } else if (inGarage && due) {
+    text = `OUT NOW · ${due.role.toUpperCase()} ON ${due.compound.toUpperCase()}`;
+    tone = "warn";
+  } else {
+    text = `PLAN DONE · ${plan.runs.length} RUN${plan.runs.length === 1 ? "" : "S"}`;
+  }
+  return {
+    planText: updated ? `PLAN UPDATED · ${text}` : text,
+    planTone: tone,
+    planShowApprove: false,
+    planSignature: signature,
+  };
 }
 
 export function formatClock(totalSeconds: number): string {
@@ -649,7 +727,11 @@ export function formatClock(totalSeconds: number): string {
   return `${m}:${String(sec).padStart(2, "0")}`;
 }
 
-export function buildQuali(race: DashRaceInput, hasData: boolean): QualiData {
+export function buildQuali(
+  race: DashRaceInput,
+  hasData: boolean,
+  planDecision?: QualiPlanDecisionInput
+): QualiData {
   const timeLeft = hasData ? race.sessionTimeLeft : 0;
   const cutPosition = race.sessionProfile?.cutPosition ?? null;
   const times = (race.gridBestLapTimes ?? []).filter((t) => t > 0);
@@ -712,6 +794,7 @@ export function buildQuali(race: DashRaceInput, hasData: boolean): QualiData {
           ? `${sets.length} SETS LEFT${softSets > 0 ? ` · ${softSets} SOFT` : ""}`
           : "NO SETS LEFT"
         : "—",
+    ...buildQualiPlan(race, hasData, planDecision),
   };
 }
 
@@ -1011,7 +1094,8 @@ export function buildDashData(
   race: DashRaceInput,
   strategy: StrategyInput,
   showActualCompound: boolean,
-  now: number
+  now: number,
+  planDecision?: QualiPlanDecisionInput
 ): DashData {
   const preStart = isPreStart(race.racePhase);
   const family = race.sessionProfile?.family ?? "unknown";
@@ -1041,7 +1125,7 @@ export function buildDashData(
       gridState ? "race" : family,
       race.sessionProfile?.isOneShot ?? false
     ),
-    quali: buildQuali(race, hasData),
+    quali: buildQuali(race, hasData, planDecision),
     sectors: buildSectors(race, hasData),
     connection,
     trackText: hasData && race.trackName ? race.trackName : "—",
