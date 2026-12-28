@@ -211,6 +211,7 @@ export interface RaceState {
   penaltiesResyncPending: boolean;
   qualiRun: QualiRun | null;
   qualiPlan: QualiPlan | null;
+  qualiPlanMemory: QualiPlanMemory | null;
   circuitConstants: Record<string, unknown>;
   sessionAnalysis: SessionAnalysis | null;
 }
@@ -351,6 +352,15 @@ export interface QualiPlan {
   cutNote?: string | null;
   rainNote?: string | null;
   weakestProvenance?: "measured" | "seed" | "assumed";
+}
+
+/** Engineer memory from backend state: survives reload/reconnect. */
+export interface QualiPlanMemory {
+  sessionKey: string;
+  decision: "proposed" | "approved" | "ignored";
+  approvedSignature: string | null;
+  approvedPlan: QualiPlan | null;
+  completedRuns: { role: string; departClock: string; compound: string }[];
 }
 
 export interface MarshalZone {
@@ -531,6 +541,7 @@ export const initialRaceState: RaceState = {
   penaltiesResyncPending: false,
   qualiRun: null,
   qualiPlan: null,
+  qualiPlanMemory: null,
   circuitConstants: {},
   sessionAnalysis: null,
 };

@@ -1,6 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { buildQuali, qualiPlanSignature, type DashRaceInput } from "../utils/dashData";
+import {
+  buildCenterPlan,
+  buildDashData,
+  qualiPlanSignature,
+  type DashRaceInput,
+  type StrategyInput,
+} from "../utils/dashData";
 import { initialRaceState, type QualiPlan } from "../store/useRaceStore";
 import { profileForFamily } from "../utils/sessionProfile";
 import { decisionForSession } from "../store/useQualiPlanStore";
@@ -10,6 +16,7 @@ const plan: QualiPlan = {
   reason: null,
   runCount: 3,
   summary: "3 runs: banker 12:34 on soft, middle 7:10 on soft, final 1:55 on soft.",
+  cutNote: "Inside cut by 0.4s — final run only if needed.",
   runs: [
     { index: 1, role: "banker", departAtTimeLeftSeconds: 754, departClock: "12:34", departInSeconds: 326, pushStartClock: "11:00", compound: "Soft", setWearPercent: 35, setLapDeltaMs: 300 },
     { index: 2, role: "middle", departAtTimeLeftSeconds: 430, departClock: "7:10", departInSeconds: 650, pushStartClock: "5:36", compound: "Soft", setWearPercent: 10, setLapDeltaMs: -200 },
@@ -17,12 +24,25 @@ const plan: QualiPlan = {
   ],
 };
 
+const strategy: StrategyInput = {
+  plan: null,
+  qualiAdvice: {
+    action: "OUT_NOW",
+    compound: "Soft",
+    inMinutes: 0,
+    explanation: "plenty time, clear track",
+  } as StrategyInput["qualiAdvice"],
+  status: "idle",
+  error: null,
+  cooldownUntil: 0,
+};
+
 function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
   return {
     ...initialRaceState,
     sessionProfile: profileForFamily("qualifying"),
     sessionTimeLeft: 1080,
-    driverStatus: 0, // garage
+    driverStatus: 0,
     bestLapTime: 88,
     playerPosition: 5,
     qualiPlan: plan,
@@ -32,48 +52,78 @@ function race(overrides: Partial<DashRaceInput> = {}): DashRaceInput {
   };
 }
 
-describe("quali plan dash line", () => {
-  it("proposal in the garage shows runs and one-tap approve", () => {
-    const quali = buildQuali(race(), true);
-    assert.equal(quali.planText, "PLAN 3 RUNS · OUT 12:34 / 7:10 / 1:55");
-    assert.equal(quali.planShowApprove, true);
-    assert.ok(quali.planSignature);
+describe("quali plan in the centre panel", () => {
+  it("proposal owns the centre: full runs, approve, no OUT LAP NOW, no generate", () => {
+    const data = buildDashData(race(), strategy, false, 1);
+    assert.equal(data.verdict.headline, "PLAN READY");
+    assert.equal(data.verdict.showGenerate, false);
+    assert.equal(data.verdict.plan?.state, "proposed");
+    assert.equal(data.verdict.plan?.showApprove, true);
+    assert.deepEqual(
+      data.verdict.plan?.runs.map((r) => `${r.label} OUT ${r.departClock} ${r.compound}`),
+      ["BANKER OUT 12:34 SOFT", "MIDDLE OUT 7:10 SOFT", "FINAL OUT 1:55 SOFT"]
+    );
+    assert.match(data.verdict.explanation ?? "", /Inside cut/);
   });
 
-  it("proposal on track does not offer approve mid-lap", () => {
-    const quali = buildQuali(race({ driverStatus: 4 }), true);
-    assert.equal(quali.planShowApprove, false);
-    assert.match(quali.planText ?? "", /^PLAN 3 RUNS/);
+  it("left panel carries no plan text anymore", () => {
+    const data = buildDashData(race(), strategy, false, 1);
+    assert.equal("planText" in data.quali, false);
+    assert.match(data.quali.setsText, /SETS LEFT|NO SETS/);
   });
 
-  it("approved plan counts down to the next run", () => {
-    const quali = buildQuali(race(), true, {
+  it("approved plan counts down in the centre and persists across updates", () => {
+    const decision = {
+      decision: "approved" as const,
+      approvedSignature: qualiPlanSignature(plan),
+      completedRoles: [] as string[],
+      approvedPlan: plan,
+    };
+    const first = buildDashData(race(), strategy, false, 1, decision);
+    assert.equal(first.verdict.headline, "NEXT BANKER OUT IN 5:26");
+    assert.equal(first.verdict.plan?.state, "approved");
+    // Later packet / reconnect snapshot with same backend memory:
+    const later = buildDashData(
+      race({ sessionTimeLeft: 900, driverStatus: 0 }),
+      strategy, false, 2, decision
+    );
+    assert.match(later.verdict.headline, /^NEXT BANKER OUT IN/);
+    assert.equal(later.verdict.plan?.runs.length, 3);
+  });
+
+  it("completed banker is marked done, countdown moves to middle", () => {
+    const center = buildCenterPlan(race(), true, {
       decision: "approved",
       approvedSignature: qualiPlanSignature(plan),
+      completedRoles: ["banker"],
+      approvedPlan: plan,
     });
-    assert.equal(quali.planText, "NEXT BANKER OUT IN 5:26 · SOFT");
-    assert.equal(quali.planShowApprove, false);
+    assert.equal(center?.plan.runs[0].status, "done");
+    assert.equal(center?.headline, "NEXT MIDDLE OUT IN 10:50");
   });
 
-  it("approved plan reshaped by rain/red flag says PLAN UPDATED", () => {
-    const quali = buildQuali(race(), true, {
+  it("reshaped plan after missed run says PLAN UPDATED", () => {
+    const center = buildCenterPlan(race(), true, {
       decision: "approved",
       approvedSignature: "banker@13:00:Soft|final@1:55:Soft",
+      approvedPlan: plan,
     });
-    assert.match(quali.planText ?? "", /^PLAN UPDATED · NEXT BANKER/);
+    assert.equal(center?.reason, "PLAN UPDATED");
+    assert.equal(center?.plan.updated, true);
   });
 
-  it("ignored plan goes quiet, no blockade", () => {
-    const quali = buildQuali(race(), true, {
+  it("ignored plan: normal verdict and generate return, no centre plan", () => {
+    const data = buildDashData(race(), strategy, false, 1, {
       decision: "ignored",
       approvedSignature: null,
     });
-    assert.equal(quali.planText, null);
-    assert.equal(quali.planShowApprove, false);
+    assert.equal(data.verdict.plan ?? null, null);
+    assert.equal(data.verdict.headline, "OUT LAP NOW");
+    assert.equal(data.verdict.showGenerate, true);
   });
 
   it("one-shot never shows a plan", () => {
-    const quali = buildQuali(
+    const data = buildDashData(
       race({
         sessionProfile: profileForFamily("qualifying", {
           sessionTypeId: 9,
@@ -81,13 +131,14 @@ describe("quali plan dash line", () => {
           aiMode: "none",
         }),
       }),
-      true
+      strategy, false, 1
     );
-    assert.equal(quali.planText, null);
+    assert.equal(data.verdict.plan ?? null, null);
+    assert.equal(data.verdict.headline, "ONE-SHOT");
   });
 
-  it("red flag pause surfaces honestly", () => {
-    const quali = buildQuali(
+  it("red flag pauses but remembers approved runs", () => {
+    const center = buildCenterPlan(
       race({
         qualiPlan: {
           available: false,
@@ -97,14 +148,55 @@ describe("quali plan dash line", () => {
         },
       }),
       true,
-      { decision: "approved", approvedSignature: qualiPlanSignature(plan) }
+      {
+        decision: "approved",
+        approvedSignature: qualiPlanSignature(plan),
+        completedRoles: ["banker"],
+        approvedPlan: plan,
+      }
     );
-    assert.match(quali.planText ?? "", /RED FLAG — PLAN PAUSED/);
+    assert.equal(center?.headline, "PLAN PAUSED");
+    assert.equal(center?.plan.runs.length, 3);
+    assert.equal(center?.plan.runs[0].status, "done");
   });
 
   it("new session re-proposes after a decision", () => {
     const store = { sessionKey: "uid-1:5", decision: "ignored" as const };
     assert.equal(decisionForSession(store, "uid-1:5"), "ignored");
     assert.equal(decisionForSession(store, "uid-2:5"), "proposed");
+  });
+});
+
+describe("flying lap final minute (Sam rig 2026-12-28)", () => {
+  it("0:26 left on flying lap: PUSH, never ABORT, no generate", () => {
+    const abortStrategy: StrategyInput = {
+      ...strategy,
+      qualiAdvice: {
+        action: "ABORT_RUN",
+        compound: "Current",
+        inMinutes: 0,
+        explanation: "insufficient time for out+lap",
+      } as StrategyInput["qualiAdvice"],
+    };
+    const data = buildDashData(
+      race({
+        sessionTimeLeft: 26,
+        driverStatus: 1,
+        playerPosition: 4,
+        bestLapTime: 78.18,
+        carsOnFlyingLap: 13,
+        qualiPlan: {
+          available: false,
+          reason: "too-late",
+          runs: [],
+          summary: "Too late to leave for a run — push on the current set.",
+        },
+      }),
+      abortStrategy, false, 1,
+      { decision: "ignored", approvedSignature: null }
+    );
+    assert.equal(data.verdict.headline, "PUSH");
+    assert.match(data.verdict.explanation ?? "", /Finish the lap/);
+    assert.equal(data.verdict.showGenerate, false);
   });
 });

@@ -22,6 +22,7 @@ import {
   useQualiPlanStore,
 } from "../../store/useQualiPlanStore";
 import { useNow } from "../../hooks/useNow";
+import { sendQualiPlanDecision } from "../../services/strategyApi";
 import {
   buildDashData,
   dashTier,
@@ -134,12 +135,7 @@ export function DashView({
     (data.family === "race" || data.family === "unknown");
   const leftPanel =
     data.family === "qualifying" ? (
-      <QualiPanel
-        quali={data.quali}
-        compact={compact}
-        onApprovePlan={onApprovePlan}
-        onIgnorePlan={onIgnorePlan}
-      />
+      <QualiPanel quali={data.quali} compact={compact} />
     ) : data.family === "time-trial" || data.family === "practice" ? (
       <SectorPanel sectors={data.sectors} compact={compact} />
     ) : (
@@ -173,6 +169,8 @@ export function DashView({
               verdict={data.verdict}
               pace={data.pace}
               onGenerate={onGenerate}
+              onApprovePlan={onApprovePlan}
+              onIgnorePlan={onIgnorePlan}
             />
           </View>
           <View style={s.portraitBlock}>{leftPanel}</View>
@@ -206,6 +204,8 @@ export function DashView({
             pace={data.pace}
             compact={compact}
             onGenerate={onGenerate}
+            onApprovePlan={onApprovePlan}
+            onIgnorePlan={onIgnorePlan}
           />
         </View>
         <View style={[s.colCar, compact && s.colCarCompact]}>
@@ -324,6 +324,7 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
       gamePaused: s.gamePaused,
       qualiRun: s.qualiRun,
       qualiPlan: s.qualiPlan,
+      qualiPlanMemory: s.qualiPlanMemory,
       sessionAnalysis: s.sessionAnalysis,
       isConnected: s.isConnected,
       lastUpdateMs: s.lastUpdateMs,
@@ -358,16 +359,28 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
   const ignorePlan = useQualiPlanStore((s) => s.ignore);
   const planSessionKey = `${race.sessionUID ?? ""}:${race.sessionProfile?.sessionTypeId ?? ""}`;
 
+  // Engineer memory: backend decision (survives reload/reconnect)
+  // wins; local store is the optimistic mirror until the snapshot
+  // confirms it.
+  const backendMemory =
+    race.qualiPlanMemory?.sessionKey === planSessionKey
+      ? race.qualiPlanMemory
+      : null;
   const data = useMemo(
     () =>
       buildDashData(race, strategy, showActualCompound, now, {
-        decision: decisionForSession(planStore, planSessionKey),
+        decision:
+          backendMemory?.decision ??
+          decisionForSession(planStore, planSessionKey),
         approvedSignature:
-          planStore.sessionKey === planSessionKey
+          backendMemory?.approvedSignature ??
+          (planStore.sessionKey === planSessionKey
             ? planStore.approvedSignature
-            : null,
+            : null),
+        completedRoles: backendMemory?.completedRuns.map((r) => r.role) ?? [],
+        approvedPlan: backendMemory?.approvedPlan ?? null,
       }),
-    [race, strategy, showActualCompound, now, planStore, planSessionKey]
+    [race, strategy, showActualCompound, now, planStore, planSessionKey, backendMemory]
   );
 
   // Analysis lives in practice, in the garage, or after the session;
@@ -393,10 +406,14 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
       onOpenSummary={openSummary}
       showAnalysis={showAnalysis}
       onOpenAnalysis={openAnalysis}
-      onApprovePlan={() =>
-        approvePlan(planSessionKey, data.quali.planSignature ?? "")
-      }
-      onIgnorePlan={() => ignorePlan(planSessionKey)}
+      onApprovePlan={() => {
+        approvePlan(planSessionKey, data.verdict.plan?.signature ?? "");
+        void sendQualiPlanDecision("approved").catch(() => {});
+      }}
+      onIgnorePlan={() => {
+        ignorePlan(planSessionKey);
+        void sendQualiPlanDecision("ignored").catch(() => {});
+      }}
     />
   );
 }

@@ -13,6 +13,7 @@ import {
 } from "./strategyAI.js";
 import { createTriggerEngine, DEFAULT_TRIGGER_SETTINGS } from "./aiTriggers.js";
 import { raceStore } from "./raceStateStore.js";
+import { applyQualiPlanDecision } from "./qualiPlan.js";
 import { createAdviceLogger } from "./adviceLog.js";
 import { createCircuitConstantLearner } from "./circuitConstants.js";
 import fs from "node:fs";
@@ -134,6 +135,28 @@ app.post("/api/advice-feedback", (req, res) => {
     state: raceStore.state,
   });
   res.status(200).json({ status: "ok" });
+});
+
+// Quali run-plan decision: the engineer remembers approve/ignore in
+// backend session state, so it survives app reload and reconnect
+// within the session (snapshot carries qualiPlanMemory). A new
+// session resets it and proposes again.
+app.post("/api/quali-plan-decision", (req, res) => {
+  const decision = req.body?.decision;
+  if (decision !== "approved" && decision !== "ignored") {
+    return res
+      .status(400)
+      .json({ error: "Expected { decision: 'approved' | 'ignored' }" });
+  }
+  const state = raceStore.state;
+  const sessionKey = `${state.sessionUID ?? ""}:${state.sessionProfile?.sessionTypeId ?? ""}`;
+  state.qualiPlanMemory = applyQualiPlanDecision(state.qualiPlanMemory, {
+    decision,
+    sessionKey,
+    plan: state.qualiPlan,
+  });
+  broadcast(state);
+  res.status(200).json({ status: "ok", qualiPlanMemory: state.qualiPlanMemory });
 });
 
 app.post("/api/generate-strategy", async (req, res) => {

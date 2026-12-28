@@ -699,3 +699,22 @@ test("light wing damage below repair threshold: plain pit loss stands", () => {
   assert.equal(plan.explanation, "undercut ahead");
   assert.deepEqual(violations, []);
 });
+
+test("quali abort guardrail: flying lap 26s left", () => {
+  const { advice, violations } = validateQualiAdvice(
+    { action: "ABORT_RUN", compound: "Current", inMinutes: 0, confidence: "high", explanation: "insufficient time for out+lap" },
+    { driverStatus: 1, currentLapInvalid: false, sessionTimeLeft: 26, bestLapTime: 78.18, sessionProfile: sessionProfileForTypeId(5) }
+  );
+  assert.ok(violations.includes("abort-valid-flying-lap"));
+  assert.equal(advice.action, "PUSH");
+  assert.match(advice.explanation, /finish the lap/i);
+});
+
+test("quali abort guardrail: invalid flying lap may abort", () => {
+  const { advice, violations } = validateQualiAdvice(
+    { action: "ABORT_RUN", compound: "Current", inMinutes: 0, confidence: "high", explanation: "lap invalid" },
+    { driverStatus: 1, currentLapInvalid: true, sessionTimeLeft: 26, sessionProfile: sessionProfileForTypeId(5) }
+  );
+  assert.equal(violations.includes("abort-valid-flying-lap"), false);
+  assert.equal(advice.action, "ABORT_RUN");
+});

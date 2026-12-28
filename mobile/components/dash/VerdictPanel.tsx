@@ -22,6 +22,8 @@ export interface VerdictPanelViewProps {
   pace: Pace;
   compact?: boolean;
   onGenerate: () => void;
+  onApprovePlan?: () => void;
+  onIgnorePlan?: () => void;
 }
 
 const HEADLINE_COLORS: Record<Verdict["state"], string> = {
@@ -43,6 +45,8 @@ export function VerdictPanelView({
   pace,
   compact = false,
   onGenerate,
+  onApprovePlan,
+  onIgnorePlan,
 }: VerdictPanelViewProps) {
   const headlineColor = HEADLINE_COLORS[verdict.state];
   const reason = verdict.error ?? verdict.explanation;
@@ -97,8 +101,54 @@ export function VerdictPanelView({
         </Text>
       ) : null}
 
+      {verdict.plan ? (
+        <View style={s.planBlock}>
+          {verdict.plan.runs.map((run) => (
+            <View key={run.role} style={s.planRunRow}>
+              <Text
+                style={[
+                  s.planRunLabel,
+                  run.status === "done" && s.planRunDone,
+                  run.status === "due" && s.planRunDue,
+                ]}
+                numberOfLines={1}
+              >
+                {run.status === "done" ? "✓ " : run.status === "due" ? "▶ " : ""}
+                {run.label}
+              </Text>
+              <Text style={[s.planRunOut, run.status === "done" && s.planRunDone]} numberOfLines={1}>
+                OUT {run.departClock}
+              </Text>
+              <Text style={[s.planRunCompound, run.status === "done" && s.planRunDone]} numberOfLines={1}>
+                {run.compound}
+              </Text>
+            </View>
+          ))}
+          {verdict.plan.showApprove ? (
+            <View style={s.planButtons}>
+              <Pressable
+                style={s.approveBtn}
+                onPress={onApprovePlan}
+                accessibilityRole="button"
+                accessibilityLabel="Approve quali plan"
+              >
+                <Text style={s.approveText}>APPROVE</Text>
+              </Pressable>
+              <Pressable
+                style={s.ignoreBtn}
+                onPress={onIgnorePlan}
+                accessibilityRole="button"
+                accessibilityLabel="Ignore quali plan"
+              >
+                <Text style={s.ignoreText}>IGNORE</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+
       <View style={s.spacer} />
-      <PaceBar pace={pace} compact={compact} />
+      {verdict.plan ? null : <PaceBar pace={pace} compact={compact} />}
 
       {verdict.showGenerate ? (
         <Pressable
@@ -194,6 +244,78 @@ const s = StyleSheet.create({
   error: {
     color: palette.bad,
     fontWeight: "800",
+  },
+  planBlock: {
+    marginTop: spacing.md,
+    gap: spacing.xs,
+  },
+  planRunRow: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: spacing.lg,
+  },
+  planRunLabel: {
+    color: palette.text,
+    fontSize: 16,
+    fontWeight: "900",
+    letterSpacing: 0.6,
+    minWidth: 110,
+    ...tabularNums,
+  },
+  planRunOut: {
+    color: palette.accent,
+    fontSize: 16,
+    fontWeight: "900",
+    minWidth: 92,
+    ...tabularNums,
+  },
+  planRunCompound: {
+    color: palette.muted,
+    fontSize: 14,
+    fontWeight: "800",
+    letterSpacing: 0.6,
+    ...tabularNums,
+  },
+  planRunDone: {
+    color: palette.muted,
+    textDecorationLine: "line-through",
+  },
+  planRunDue: {
+    color: palette.warn,
+  },
+  planButtons: {
+    flexDirection: "row",
+    gap: spacing.md,
+    marginTop: spacing.sm,
+  },
+  approveBtn: {
+    flex: 1,
+    minHeight: 52,
+    backgroundColor: palette.accent,
+    borderRadius: radii.md,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  approveText: {
+    color: palette.onAccent,
+    fontSize: 16,
+    fontWeight: "900",
+    letterSpacing: 1.2,
+  },
+  ignoreBtn: {
+    flex: 1,
+    minHeight: 52,
+    borderColor: palette.border,
+    borderWidth: 1,
+    borderRadius: radii.md,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  ignoreText: {
+    color: palette.muted,
+    fontSize: 16,
+    fontWeight: "900",
+    letterSpacing: 1.2,
   },
   spacer: {
     flex: 1,

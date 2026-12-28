@@ -167,3 +167,46 @@ describe("quali plan", () => {
     assert.equal(formatSessionClock(-1), "—");
   });
 });
+
+import {
+  applyQualiPlanDecision,
+  createQualiPlanMemory,
+  updateQualiPlanMemory,
+  qualiPlanSignature,
+} from "../qualiPlan.js";
+
+describe("quali plan engineer memory", () => {
+  const key = "uid-1:5";
+  it("approve is remembered with snapshot and signature", () => {
+    const plan = computeQualiPlan(state());
+    const mem = applyQualiPlanDecision(null, { decision: "approved", sessionKey: key, plan });
+    assert.equal(mem.decision, "approved");
+    assert.equal(mem.approvedSignature, qualiPlanSignature(plan));
+    assert.equal(mem.approvedPlan.runs.length, 3);
+    // Survives packet updates in the same session (reconnect snapshot).
+    const after = updateQualiPlanMemory(mem, { sessionKey: key, driverStatus: 0, sessionTimeLeft: 900 });
+    assert.equal(after.decision, "approved");
+  });
+
+  it("ignore is remembered for the session, new session re-proposes", () => {
+    const mem = applyQualiPlanDecision(null, { decision: "ignored", sessionKey: key, plan: null });
+    assert.equal(updateQualiPlanMemory(mem, { sessionKey: key, driverStatus: 0, sessionTimeLeft: 900 }).decision, "ignored");
+    const next = updateQualiPlanMemory(mem, { sessionKey: "uid-2:5", driverStatus: 0, sessionTimeLeft: 1080 });
+    assert.equal(next.decision, "proposed");
+    assert.equal(next.approvedPlan, null);
+  });
+
+  it("run the driver went out for is marked completed; missed run is not", () => {
+    const plan = computeQualiPlan(state());
+    const mem = applyQualiPlanDecision(null, { decision: "approved", sessionKey: key, plan });
+    const bankerDepart = plan.runs[0].departAtTimeLeftSeconds;
+    const went = updateQualiPlanMemory(mem, {
+      sessionKey: key, driverStatus: 3, sessionTimeLeft: bankerDepart - 30,
+    });
+    assert.deepEqual(went.completedRuns.map((r) => r.role), ["banker"]);
+    const missed = updateQualiPlanMemory(mem, {
+      sessionKey: key, driverStatus: 0, sessionTimeLeft: bankerDepart - 30,
+    });
+    assert.deepEqual(missed.completedRuns, []);
+  });
+});

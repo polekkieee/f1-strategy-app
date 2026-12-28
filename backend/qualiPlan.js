@@ -317,3 +317,80 @@ export function computeQualiPlan(state, constants = {}, config = {}) {
     },
   };
 }
+
+/**
+ * Engineer memory for the run plan (Sam 2026-12-28: "zorg dat de
+ * engineer het runplan onthoudt"). The decision lives in backend
+ * session state, not only in the phone: approving survives app
+ * reloads and WebSocket reconnects within the session, because the
+ * snapshot a reconnecting client receives already carries it. A new
+ * sessionUID resets state (raceStateStore), so the next quali
+ * proposes again. Ignoring is remembered too: free driving, no
+ * nagging, for this session only.
+ */
+export function createQualiPlanMemory(sessionKey = "") {
+  return {
+    sessionKey,
+    decision: "proposed",
+    approvedSignature: null,
+    approvedPlan: null,
+    completedRuns: [],
+  };
+}
+
+export function qualiPlanSignature(plan) {
+  if (!plan?.available || !plan.runs?.length) return null;
+  return plan.runs
+    .map((r) => `${r.role}@${r.departClock}:${r.compound}`)
+    .join("|");
+}
+
+export function applyQualiPlanDecision(memory, { decision, sessionKey, plan }) {
+  const base =
+    memory && memory.sessionKey === sessionKey
+      ? memory
+      : createQualiPlanMemory(sessionKey);
+  if (decision === "approved") {
+    return {
+      ...base,
+      decision: "approved",
+      approvedSignature: qualiPlanSignature(plan),
+      // Snapshot as approved: red-flag pauses and completed-run
+      // marking read this even while the live plan recomputes.
+      approvedPlan: plan?.available ? structuredClone(plan) : base.approvedPlan,
+    };
+  }
+  if (decision === "ignored") {
+    return { ...base, decision: "ignored", approvedSignature: null, approvedPlan: null, completedRuns: [] };
+  }
+  return base;
+}
+
+/**
+ * Per-packet upkeep: a different session re-proposes; an approved run
+ * whose departure time has passed while the driver is out of the
+ * garage counts as completed (he went). A departure that passes
+ * while he stays in the garage is a missed run — not completed; the
+ * recomputed plan reshapes and the signature change flags
+ * PLAN UPDATED on the dash.
+ */
+export function updateQualiPlanMemory(memory, { sessionKey, driverStatus, sessionTimeLeft }) {
+  if (!memory || memory.sessionKey !== sessionKey) {
+    return createQualiPlanMemory(sessionKey);
+  }
+  if (memory.decision !== "approved" || !memory.approvedPlan) return memory;
+  const timeLeft = num(sessionTimeLeft);
+  if (timeLeft === null || driverStatus === 0) return memory;
+  const done = new Set(memory.completedRuns.map((r) => r.role));
+  const newly = memory.approvedPlan.runs.filter(
+    (r) => !done.has(r.role) && r.departAtTimeLeftSeconds >= timeLeft
+  );
+  if (newly.length === 0) return memory;
+  return {
+    ...memory,
+    completedRuns: [
+      ...memory.completedRuns,
+      ...newly.map((r) => ({ role: r.role, departClock: r.departClock, compound: r.compound })),
+    ],
+  };
+}

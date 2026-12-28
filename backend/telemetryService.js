@@ -6,7 +6,7 @@ import { sessionProfileForTypeId } from "./sessionProfile.js";
 import { computeRejoinProjection } from "./rejoinTraffic.js";
 import { deriveRacePhase } from "./racePhase.js";
 import { computeQualiRun } from "./qualiRunCalculator.js";
-import { computeQualiPlan } from "./qualiPlan.js";
+import { computeQualiPlan, updateQualiPlanMemory } from "./qualiPlan.js";
 import { updateSessionAnalysis } from "./sessionAnalysis.js";
 
 const { PACKET_IDS } = F1_25_CONSTANTS;
@@ -926,6 +926,17 @@ function dispatchPacket(state, packet) {
     state.sessionProfile?.family === "qualifying" &&
     !state.sessionProfile?.isOneShot
       ? computeQualiPlan(state, state.circuitConstants ?? {})
+      : null;
+  // Engineer memory upkeep: new session re-proposes, approved runs
+  // the driver actually went out for get marked completed.
+  state.qualiPlanMemory =
+    state.sessionProfile?.family === "qualifying" &&
+    !state.sessionProfile?.isOneShot
+      ? updateQualiPlanMemory(state.qualiPlanMemory, {
+          sessionKey: `${state.sessionUID ?? ""}:${state.sessionProfile?.sessionTypeId ?? ""}`,
+          driverStatus: state.driverStatus,
+          sessionTimeLeft: state.sessionTimeLeft,
+        })
       : null;
   // Deterministic stint/session analysis (sessionAnalysis.js): samples
   // per completed lap, facts for dash sheet and future voice engineer.

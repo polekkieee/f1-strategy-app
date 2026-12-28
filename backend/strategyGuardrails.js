@@ -549,7 +549,7 @@ export function qualiFallbackAdvice(context) {
     }
     switch (context.lapType) {
       case "flying":
-        return { ...base, action: "PUSH", explanation: "flying lap, push now" };
+        return { ...base, action: "PUSH", explanation: "finish the lap — started before the flag, it counts" };
       case "out":
         return { ...base, action: "PREP", explanation: "out lap, prep tyres" };
       case "in":
@@ -592,6 +592,24 @@ export function validateQualiAdvice(advice, state) {
         ? "garage-advice-while-on-track"
         : "track-advice-while-in-garage"
     );
+  }
+  // Aborting a valid flying lap for "insufficient time for out+lap"
+  // is garage logic applied mid-lap (Sam rig 2026-12-28: ABORT RUN
+  // with 0:26 left while already on the flying lap). A lap started
+  // before the flag counts; finish it. ABORT stays legal on an
+  // invalid lap or an out lap that cannot reach the line in time.
+  const lapSeconds =
+    Number.isFinite(state?.bestLapTime) && state.bestLapTime > 0
+      ? state.bestLapTime
+      : 60;
+  if (
+    advice.action === "ABORT_RUN" &&
+    context.lapType === "flying" &&
+    context.currentLapValid !== false &&
+    context.timeLeftSeconds !== null &&
+    context.timeLeftSeconds < lapSeconds
+  ) {
+    violations.push("abort-valid-flying-lap");
   }
   // Pushing a lap that is already invalidated can never set a time.
   if (

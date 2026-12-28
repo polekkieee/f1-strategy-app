@@ -121,6 +121,24 @@ export interface Verdict {
   /** trigger reason ("Safety car deployed") or null for manual advice */
   reason: string | null;
   showGenerate: boolean;
+  /** Quali session plan in the centre panel (Sam: plan in het midden). */
+  plan?: CenterPlan | null;
+}
+
+export interface CenterPlanRun {
+  role: string;
+  label: string;
+  departClock: string;
+  compound: string;
+  status: "done" | "due" | "next" | "upcoming";
+}
+
+export interface CenterPlan {
+  state: "proposed" | "approved" | "paused";
+  runs: CenterPlanRun[];
+  showApprove: boolean;
+  signature: string | null;
+  updated: boolean;
 }
 
 const OUTDATED_AFTER_LAPS = 3;
@@ -640,17 +658,13 @@ export interface QualiData {
   marginTone: "good" | "bad" | "neutral";
   trafficText: string;
   setsText: string;
-  /** Session-plan line (qualiPlan.js); null = nothing to show. */
-  planText: string | null;
-  planTone: "good" | "warn" | "neutral";
-  /** Proposal awaiting one-tap approval (garage only). */
-  planShowApprove: boolean;
-  planSignature: string | null;
 }
 
 export interface QualiPlanDecisionInput {
   decision: "proposed" | "approved" | "ignored";
   approvedSignature: string | null;
+  completedRoles?: string[];
+  approvedPlan?: DashRaceInput["qualiPlan"];
 }
 
 /** Material identity of a plan: run count, roles, departure clocks. */
@@ -663,60 +677,104 @@ export function qualiPlanSignature(
     .join("|");
 }
 
-function buildQualiPlan(
+/**
+ * Centre-panel session plan. The plan is the strategy, so it lives
+ * in the middle (Sam 2026-12-28), full and readable: every run with
+ * OUT clock, role and set. Returns null when there is no plan to
+ * show (ignored, one-shot, unavailable) — then the normal quali
+ * verdict + GENERATE RUN PLAN return.
+ */
+export function buildCenterPlan(
   race: DashRaceInput,
   hasData: boolean,
   decisionInput?: QualiPlanDecisionInput
-): Pick<QualiData, "planText" | "planTone" | "planShowApprove" | "planSignature"> {
-  const none = {
-    planText: null,
-    planTone: "neutral" as const,
-    planShowApprove: false,
-    planSignature: null,
-  };
+): { plan: CenterPlan; headline: string; reason: string; explanation: string | null; urgent: boolean } | null {
   const plan = race.qualiPlan;
-  // One-shot: no plan ever (backend already nulls it; belt and braces).
-  if (!hasData || !plan || race.sessionProfile?.isOneShot) return none;
+  if (!hasData || !plan || race.sessionProfile?.isOneShot) return null;
   const decision = decisionInput?.decision ?? "proposed";
-  if (decision === "ignored") return none;
-  if (!plan.available) {
-    // Honest pause states (red flag, too late) still surface quietly.
-    return { ...none, planText: plan.summary.toUpperCase() };
-  }
-  const signature = qualiPlanSignature(plan);
+  if (decision === "ignored") return null;
+  const completed = new Set(decisionInput?.completedRoles ?? []);
   const inGarage = race.driverStatus === 0;
-  if (decision === "proposed") {
-    const outs = plan.runs.map((r) => r.departClock).join(" / ");
+
+  const toRuns = (runs: NonNullable<DashRaceInput["qualiPlan"]>["runs"]): CenterPlanRun[] => {
+    let nextMarked = false;
+    return runs.map((r) => {
+      let status: CenterPlanRun["status"];
+      if (completed.has(r.role)) status = "done";
+      else if (r.departInSeconds <= 0) status = "due";
+      else if (!nextMarked) { status = "next"; nextMarked = true; }
+      else status = "upcoming";
+      return {
+        role: r.role,
+        label: r.role.toUpperCase(),
+        departClock: r.departClock,
+        compound: r.compound.toUpperCase(),
+        status,
+      };
+    });
+  };
+
+  if (!plan.available) {
+    if (plan.reason !== "red-flag") return null;
+    const snapshot = decisionInput?.approvedPlan;
     return {
-      planText: `PLAN ${plan.runs.length} RUN${plan.runs.length === 1 ? "" : "S"} · OUT ${outs}`,
-      planTone: "neutral",
-      // Approve where the decision is made: in the garage, one tap.
-      planShowApprove: inGarage,
-      planSignature: signature,
+      plan: {
+        state: "paused",
+        runs: snapshot?.available ? toRuns(snapshot.runs) : [],
+        showApprove: false,
+        signature: decisionInput?.approvedSignature ?? null,
+        updated: false,
+      },
+      headline: "PLAN PAUSED",
+      reason: decision === "approved" ? "RED FLAG · PLAN REMEMBERED" : "RED FLAG",
+      explanation: plan.summary,
+      urgent: false,
     };
   }
-  // Approved: guard the plan. Next future departure counts down on
-  // this fixed line; a materially reshaped plan says so once.
+
+  const signature = qualiPlanSignature(plan);
   const updated =
+    decision === "approved" &&
     decisionInput?.approvedSignature != null &&
     signature !== decisionInput.approvedSignature;
-  const next = plan.runs.find((r) => r.departInSeconds > 0);
-  const due = plan.runs[plan.runs.length - 1];
-  let text: string;
-  let tone: QualiData["planTone"] = "good";
-  if (next) {
-    text = `NEXT ${next.role.toUpperCase()} OUT IN ${formatClock(next.departInSeconds)} · ${next.compound.toUpperCase()}`;
-  } else if (inGarage && due) {
-    text = `OUT NOW · ${due.role.toUpperCase()} ON ${due.compound.toUpperCase()}`;
-    tone = "warn";
+  // Completed runs from the approved snapshot stay visible above the
+  // reshaped remainder, so the remembered plan reads as one story.
+  const snapshotDone = (decisionInput?.approvedPlan?.runs ?? []).filter(
+    (r) => completed.has(r.role) && !plan.runs.some((c) => c.role === r.role)
+  );
+  const runs = [...toRuns(snapshotDone), ...toRuns(plan.runs)];
+  const notes = [plan.cutNote, plan.rainNote].filter(Boolean).join(" ");
+
+  if (decision === "proposed") {
+    return {
+      plan: { state: "proposed", runs, showApprove: inGarage, signature, updated: false },
+      headline: "PLAN READY",
+      reason: `SESSION PLAN · ${plan.runs.length} RUN${plan.runs.length === 1 ? "" : "S"}`,
+      explanation: notes || plan.summary,
+      urgent: false,
+    };
+  }
+
+  const next = plan.runs.find((r) => r.departInSeconds > 0 && !completed.has(r.role));
+  const due = plan.runs.find((r) => r.departInSeconds <= 0 && !completed.has(r.role));
+  let headline: string;
+  let urgent = false;
+  if (due && inGarage) {
+    headline = `OUT NOW · ${due.role.toUpperCase()}`;
+    urgent = true;
+  } else if (next) {
+    headline = `NEXT ${next.role.toUpperCase()} OUT IN ${formatClock(next.departInSeconds)}`;
+  } else if (due) {
+    headline = `${due.role.toUpperCase()} RUN UNDERWAY`;
   } else {
-    text = `PLAN DONE · ${plan.runs.length} RUN${plan.runs.length === 1 ? "" : "S"}`;
+    headline = "PLAN DONE";
   }
   return {
-    planText: updated ? `PLAN UPDATED · ${text}` : text,
-    planTone: tone,
-    planShowApprove: false,
-    planSignature: signature,
+    plan: { state: "approved", runs, showApprove: false, signature, updated },
+    headline,
+    reason: updated ? "PLAN UPDATED" : "SESSION PLAN · APPROVED",
+    explanation: notes || null,
+    urgent,
   };
 }
 
@@ -730,7 +788,6 @@ export function formatClock(totalSeconds: number): string {
 export function buildQuali(
   race: DashRaceInput,
   hasData: boolean,
-  planDecision?: QualiPlanDecisionInput
 ): QualiData {
   const timeLeft = hasData ? race.sessionTimeLeft : 0;
   const cutPosition = race.sessionProfile?.cutPosition ?? null;
@@ -794,7 +851,6 @@ export function buildQuali(
           ? `${sets.length} SETS LEFT${softSets > 0 ? ` · ${softSets} SOFT` : ""}`
           : "NO SETS LEFT"
         : "—",
-    ...buildQualiPlan(race, hasData, planDecision),
   };
 }
 
@@ -904,10 +960,67 @@ const QUALI_URGENT_ACTIONS = new Set<QualiAdvice["action"]>([
 export function buildQualiVerdict(
   strategy: StrategyInput,
   connected: boolean,
-  now: number
+  now: number,
+  race?: DashRaceInput,
+  hasData = false,
+  planDecision?: QualiPlanDecisionInput
 ): Verdict {
   const base = buildVerdict({ ...strategy, plan: null }, 0, 0, connected, now);
+  // The session plan is the strategy: while proposed/approved/paused
+  // it owns the centre panel. No simultaneous OUT LAP NOW shout, no
+  // duplicate GENERATE RUN PLAN button. Ignored/no plan falls through
+  // to the normal quali advice verdict below.
+  const center = race ? buildCenterPlan(race, hasData, planDecision) : null;
+  if (center) {
+    const advice = strategy.qualiAdvice ?? null;
+    const flyingLap =
+      race?.driverStatus === 1 &&
+      race.sessionTimeLeft > 0 &&
+      race.sessionTimeLeft < (race.bestLapTime > 0 ? race.bestLapTime : 60);
+    const onTrackCall =
+      center.plan.state === "approved" &&
+      race !== undefined &&
+      race.driverStatus >= 2 &&
+      advice !== null &&
+      ["PUSH", "PREP", "COOL_TYRES", "ABORT_RUN", "BOX_THIS_LAP"].includes(advice.action);
+    return {
+      ...base,
+      state: center.urgent ? "urgent" : "stay",
+      headline: flyingLap ? "PUSH" : onTrackCall ? QUALI_HEADLINES[advice.action] : center.headline,
+      lapsToGoText: null,
+      targetCompound: null,
+      explanation: center.explanation,
+      reason: center.reason,
+      urgent: center.urgent,
+      showGenerate: false,
+      generateLabel: "",
+      plan: center.plan,
+    };
+  }
   const advice = strategy.qualiAdvice ?? null;
+  // Already on a flying lap: never ABORT for out+lap time maths —
+  // that logic is for leaving the garage. Lap started before the
+  // flag counts; finish it. No GENERATE mid-lap or in the final
+  // minute either.
+  if (
+    race?.driverStatus === 1 &&
+    race.sessionTimeLeft > 0 &&
+    race.sessionTimeLeft < (race.bestLapTime > 0 ? race.bestLapTime : 60)
+  ) {
+    return {
+      ...base,
+      state: "urgent",
+      headline: "PUSH",
+      lapsToGoText: null,
+      targetCompound: null,
+      explanation: "Finish the lap — started before the flag, it counts",
+      reason: "FLYING LAP",
+      urgent: true,
+      showGenerate: false,
+      generateLabel: "",
+      plan: null,
+    };
+  }
   if (!advice) {
     return {
       ...base,
@@ -933,6 +1046,8 @@ export function buildQualiVerdict(
     explanation: advice.explanation || null,
     urgent: QUALI_URGENT_ACTIONS.has(advice.action),
     generateLabel: base.generateLabel.replace("PLAN", "RUN PLAN"),
+    showGenerate: !(race && race.sessionTimeLeft > 0 && race.sessionTimeLeft <= 60),
+    plan: null,
   };
 }
 
@@ -1125,7 +1240,7 @@ export function buildDashData(
       gridState ? "race" : family,
       race.sessionProfile?.isOneShot ?? false
     ),
-    quali: buildQuali(race, hasData, planDecision),
+    quali: buildQuali(race, hasData),
     sectors: buildSectors(race, hasData),
     connection,
     trackText: hasData && race.trackName ? race.trackName : "—",
@@ -1171,7 +1286,7 @@ export function buildDashData(
               now
             )
           : family === "qualifying" && !race.sessionProfile?.isOneShot
-            ? buildQualiVerdict(strategy, race.isConnected, now)
+            ? buildQualiVerdict(strategy, race.isConnected, now, race, hasData, planDecision)
             : buildCalmVerdict(family, race, hasData),
     pace: buildPace(
       race.lastLapTime,
