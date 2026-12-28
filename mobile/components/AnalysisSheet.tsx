@@ -291,6 +291,22 @@ export function AnalysisContentView({
   insets = { top: 0, bottom: 0, left: 0, right: 0 },
 }: AnalysisContentViewProps) {
   const stint = analysis?.currentStint ?? null;
+  // Version-skew tolerance: a not-yet-restarted backend (or a cached
+  // snapshot) can send an older analysis shape missing newer fields
+  // (tempWindowC crashed the sheet on Sam's rig, 2026-12-28). Every
+  // page reads through these defaults; missing data renders as
+  // unknown, never as a render error.
+  const corners = Array.isArray(stint?.corners) ? stint.corners : [];
+  const lapsData = Array.isArray(stint?.lapsData) ? stint.lapsData : [];
+  const tempWindow = stint?.tempWindowC ?? null;
+  const pace = stint?.pace ?? null;
+  const fuel = stint?.fuel ?? null;
+  const ers = stint?.ers ?? null;
+  const conclusions = Array.isArray(analysis?.conclusions)
+    ? analysis.conclusions
+    : [];
+  const grid = Array.isArray(analysis?.grid) ? analysis.grid : [];
+  const setupKnown = analysis?.setup?.known ?? null;
   const contentWidth = Math.max(200, pageWidth - spacing.lg * 2);
   const empty = (text: string) => <Text style={s.body}>{text}</Text>;
 
@@ -301,17 +317,17 @@ export function AnalysisContentView({
   );
 
   const wearValues = stint
-    ? stint.corners.flatMap((c) =>
-        stint.lapsData.map((l) => l.wear[c.key] ?? null)
+    ? corners.flatMap((c) =>
+        lapsData.map((l) => l.wear?.[c.key] ?? null)
       )
     : [];
   const wearPresent = wearValues.filter((v): v is number => v !== null);
-  const lapTimes = stint ? stint.lapsData.map((l) => l.lapTimeSeconds) : [];
+  const lapTimes = stint ? lapsData.map((l) => l.lapTimeSeconds) : [];
   const lapPresent = lapTimes.filter((v): v is number => v !== null && v > 0);
-  const fuelValues = stint ? stint.lapsData.map((l) => l.fuelKg) : [];
+  const fuelValues = stint ? lapsData.map((l) => l.fuelKg) : [];
   const fuelPresent = fuelValues.filter((v): v is number => v !== null);
-  const firstLap = stint?.lapsData[0]?.lap;
-  const lastLap = stint?.lapsData.at(-1)?.lap;
+  const firstLap = lapsData[0]?.lap;
+  const lastLap = lapsData.at(-1)?.lap;
 
   const pages = [
     pageShell(
@@ -328,9 +344,9 @@ export function AnalysisContentView({
             <Text style={s.verdictText}>{analysis.verdict}</Text>
           </View>
         ) : null}
-        {(analysis?.conclusions ?? []).slice(0, 3).map((c, i) => (
+        {conclusions.slice(0, 3).map((c, i) => (
           <Text key={i} style={s.conclusion}>
-            {c.text}
+            {c?.text ?? ""}
           </Text>
         ))}
         {!analysis
@@ -344,14 +360,16 @@ export function AnalysisContentView({
       stint ? (
         <>
           <Text style={s.sub}>
-            {`${stint.compound ?? "Tyre"} temp window ${stint.tempWindowC.min}–${stint.tempWindowC.max}°C${stint.tempWindowC.assumed ? " (assumed)" : ""} · wear countdown to ${stint.corners[0]?.wearThresholdPercent ?? 70}%`}
+            {tempWindow
+              ? `${stint.compound ?? "Tyre"} temp window ${tempWindow.min}–${tempWindow.max}°C${tempWindow.assumed ? " (assumed)" : ""} · wear countdown to ${corners[0]?.wearThresholdPercent ?? 70}%`
+              : `${stint.compound ?? "Tyre"} · wear countdown to ${corners[0]?.wearThresholdPercent ?? 70}%`}
           </Text>
           <LineChart
             width={contentWidth}
-            series={stint.corners.map((c, i) => ({
+            series={corners.map((c, i) => ({
               key: c.key,
               color: CORNER_COLORS[i % CORNER_COLORS.length],
-              values: stint.lapsData.map((l) => l.wear[c.key] ?? null),
+              values: lapsData.map((l) => l.wear?.[c.key] ?? null),
             }))}
             topLabel={
               wearPresent.length
@@ -366,7 +384,7 @@ export function AnalysisContentView({
             leftLabel={firstLap !== undefined ? `Lap ${firstLap}` : "—"}
             rightLabel={lastLap !== undefined ? `Lap ${lastLap}` : "—"}
           />
-          {stint.corners.map((c, i) => (
+          {corners.map((c, i) => (
             <View key={c.key} style={s.cornerRow}>
               <View
                 style={[
@@ -376,10 +394,10 @@ export function AnalysisContentView({
               />
               <Text style={[s.row, s.cornerText]}>
                 {`${c.label}: ${fmt(c.currentWearPercent, 0, "%")} · ${fmt(c.wearRatePerLap, 2, "%/lap")} · avg ${fmt(c.avgSurfaceTempC, 0, "°C")} · in window ${fmt(c.tempInWindowPercent, 0, "%")}`}
-                {c.lapsToWearThreshold !== null
+                {c.lapsToWearThreshold !== null && c.lapsToWearThreshold !== undefined
                   ? c.lapsToWearThreshold <= 0
-                    ? ` · past ${c.wearThresholdPercent}% wear`
-                    : ` · ${c.wearThresholdPercent}% wear in ~${fmt(c.lapsToWearThreshold, 1)} laps`
+                    ? ` · past ${c.wearThresholdPercent ?? 70}% wear`
+                    : ` · ${c.wearThresholdPercent ?? 70}% wear in ~${fmt(c.lapsToWearThreshold, 1)} laps`
                   : ""}
               </Text>
             </View>
@@ -395,10 +413,10 @@ export function AnalysisContentView({
       stint ? (
         <>
           <Text style={s.row}>
-            {`Best ${formatLapTime(stint.pace.bestLapSeconds)} · avg ${formatLapTime(stint.pace.avgLapSeconds)}`}
+            {`Best ${formatLapTime(pace?.bestLapSeconds)} · avg ${formatLapTime(pace?.avgLapSeconds)}`}
           </Text>
           <Text style={s.row}>
-            {`Degradation ${stint.pace.degradationSecondsPerLap !== null && stint.pace.degradationSecondsPerLap >= 0 ? "+" : ""}${fmt(stint.pace.degradationSecondsPerLap, 3, "s/lap")} (+ = slower) · consistency σ ${fmt(stint.pace.consistencyStdDevSeconds, 3, "s")} · ${stint.pace.lapsUsed} laps used${stint.pace.lapsExcluded > 0 ? `, ${stint.pace.lapsExcluded} outliers out` : ""}`}
+            {`Degradation ${pace?.degradationSecondsPerLap != null && pace.degradationSecondsPerLap >= 0 ? "+" : ""}${fmt(pace?.degradationSecondsPerLap, 3, "s/lap")} (+ = slower) · consistency σ ${fmt(pace?.consistencyStdDevSeconds, 3, "s")} · ${pace?.lapsUsed ?? lapsData.length} laps used${(pace?.lapsExcluded ?? 0) > 0 ? `, ${pace?.lapsExcluded} outliers out` : ""}`}
           </Text>
           <Text style={s.row}>
             {`Sector loss vs own best: ${(analysis?.sectorLossSeconds ?? []).map((v, i) => `S${i + 1} ${v === null ? "—" : v <= 0.0005 ? "best" : `+${v.toFixed(3)}s`}`).join(" · ")}`}
@@ -432,10 +450,10 @@ export function AnalysisContentView({
       stint ? (
         <>
           <Text style={s.row}>
-            {`Fuel use ${fmt(stint.fuel.kgPerLap, 2, " kg/lap")} · in tank ${fmt(stint.fuel.fuelKgNow, 1, " kg")} · covers ~${fmt(stint.fuel.projectedLapsRemaining, 1)} laps`}
+            {`Fuel use ${fmt(fuel?.kgPerLap, 2, " kg/lap")} · in tank ${fmt(fuel?.fuelKgNow, 1, " kg")} · covers ~${fmt(fuel?.projectedLapsRemaining, 1)} laps`}
           </Text>
           <Text style={s.row}>
-            {`ERS deploy ${fmt(stint.ers.avgDeployedPerLapJ !== null ? stint.ers.avgDeployedPerLapJ / 1e6 : null, 2, " MJ/lap")} · harvest ${fmt(stint.ers.avgHarvestedPerLapJ !== null ? stint.ers.avgHarvestedPerLapJ / 1e6 : null, 2, " MJ/lap")} · net ${stint.ers.netPerLapJ !== null ? `${stint.ers.netPerLapJ >= 0 ? "+" : ""}${(stint.ers.netPerLapJ / 1e6).toFixed(2)} MJ/lap (${stint.ers.netPerLapJ >= 0 ? "charging" : "draining"})` : "—"} · storage now ${fmt(stint.ers.storagePercentNow, 0, "%")}`}
+            {`ERS deploy ${fmt(ers?.avgDeployedPerLapJ != null ? ers.avgDeployedPerLapJ / 1e6 : null, 2, " MJ/lap")} · harvest ${fmt(ers?.avgHarvestedPerLapJ != null ? ers.avgHarvestedPerLapJ / 1e6 : null, 2, " MJ/lap")} · net ${ers?.netPerLapJ != null ? `${ers.netPerLapJ >= 0 ? "+" : ""}${(ers.netPerLapJ / 1e6).toFixed(2)} MJ/lap (${ers.netPerLapJ >= 0 ? "charging" : "draining"})` : "—"} · storage now ${fmt(ers?.storagePercentNow, 0, "%")}`}
           </Text>
           <LineChart
             width={contentWidth}
@@ -460,11 +478,11 @@ export function AnalysisContentView({
               {
                 key: "ers",
                 color: palette.blue,
-                values: stint.lapsData.map((l) => l.ersStoragePercent),
+                values: lapsData.map((l) => l.ersStoragePercent),
               },
             ]}
-            topLabel={`${Math.max(0, ...stint.lapsData.map((l) => l.ersStoragePercent ?? 0)).toFixed(0)}%`}
-            bottomLabel={`${Math.min(100, ...stint.lapsData.map((l) => l.ersStoragePercent ?? 100)).toFixed(0)}%`}
+            topLabel={`${Math.max(0, ...lapsData.map((l) => l.ersStoragePercent ?? 0)).toFixed(0)}%`}
+            bottomLabel={`${Math.min(100, ...lapsData.map((l) => l.ersStoragePercent ?? 100)).toFixed(0)}%`}
             leftLabel={firstLap !== undefined ? `Lap ${firstLap}` : "—"}
             rightLabel={lastLap !== undefined ? `Lap ${lastLap}` : "—"}
           />
@@ -476,7 +494,7 @@ export function AnalysisContentView({
     pageShell(
       "grid",
       "Grid",
-      analysis && analysis.grid.length > 0 ? (
+      grid.length > 0 ? (
         <View>
           <View style={[s.gridRow, s.gridHeader]}>
             <Text style={[s.gridCell, s.colPos, s.gridHeaderText]}>Pos</Text>
@@ -488,11 +506,11 @@ export function AnalysisContentView({
             </Text>
             <Text style={[s.gridCell, s.colGap, s.gridHeaderText]}>Gap</Text>
           </View>
-          {[...analysis.grid]
+          {[...grid]
             .sort((a, b) => (a.position ?? 99) - (b.position ?? 99))
             .map((car) => (
               <View
-                key={car.position}
+                key={`${car.position ?? "car"}-${car.name ?? ""}`}
                 style={[s.gridRow, car.isPlayer && s.gridRowPlayer]}
               >
                 <Text style={[s.gridCell, s.colPos]}>
@@ -525,7 +543,7 @@ export function AnalysisContentView({
                   {formatLapTime(car.bestLapSeconds)}
                 </Text>
                 <Text style={[s.gridCell, s.colGap]}>
-                  {car.gapToLeaderSeconds === null
+                  {car.gapToLeaderSeconds == null
                     ? "—"
                     : car.gapToLeaderSeconds <= 0.0005
                       ? "leader"
@@ -543,7 +561,7 @@ export function AnalysisContentView({
       "Setup",
       <>
         <Text style={s.row}>
-          {`Front brake bias ${fmt(analysis?.setup.known.frontBrakeBiasPercent, 0, "%")}${analysis?.setup.known.antiLockBrakesOn !== null && analysis?.setup.known.antiLockBrakesOn !== undefined ? ` · ABS ${analysis.setup.known.antiLockBrakesOn ? "on" : "off"}` : ""}`}
+          {`Front brake bias ${fmt(setupKnown?.frontBrakeBiasPercent, 0, "%")}${setupKnown?.antiLockBrakesOn != null ? ` · ABS ${setupKnown.antiLockBrakesOn ? "on" : "off"}` : ""}`}
         </Text>
         {analysis?.setup.balanceProxy ? (
           <Text style={s.conclusion}>{analysis.setup.balanceProxy.text}</Text>

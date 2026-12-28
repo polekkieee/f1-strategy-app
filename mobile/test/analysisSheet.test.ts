@@ -144,6 +144,55 @@ describe("AnalysisSheet", () => {
     assert.ok(all.includes("CLOSE"));
   });
 
+
+  it("renders old-shape payload without tempWindowC (version skew, Sam rig crash 2026-12-28)", () => {
+    const old = structuredClone(analysis) as never as Record<string, any>;
+    delete old.currentStint.tempWindowC;
+    for (const c of old.currentStint.corners) {
+      delete c.tempWindowC;
+      delete c.lapsToWearThreshold;
+      delete c.wearThresholdPercent;
+    }
+    delete old.verdict;
+    delete old.theoreticalBestSeconds;
+    delete old.currentStint.pace.lapsUsed;
+    delete old.currentStint.pace.lapsExcluded;
+    delete old.currentStint.ers.avgHarvestedPerLapJ;
+    delete old.currentStint.ers.netPerLapJ;
+    for (const car of old.grid) delete car.gapToLeaderSeconds;
+    const el = createElement(AnalysisContentView, {
+      analysis: old as never,
+      page: 1,
+      pageWidth: 700,
+      onClose: () => {},
+      onPageChange: () => {},
+    });
+    const all = texts(el).join(" | ");
+    assert.ok(all.includes("Tyres"));
+    assert.ok(!all.includes("temp window"));
+    assert.ok(all.includes("wear countdown to 70%"));
+  });
+
+  it("renders empty series and single-lap stint without crashing", () => {
+    const emptySeries = structuredClone(analysis) as never as Record<string, any>;
+    emptySeries.currentStint.lapsData = [];
+    emptySeries.currentStint.corners = [];
+    emptySeries.grid = [];
+    const single = structuredClone(analysis) as never as Record<string, any>;
+    single.currentStint.lapsData = single.currentStint.lapsData.slice(0, 1);
+    single.currentStint.laps = 1;
+    for (const payload of [emptySeries, single]) {
+      const el = createElement(AnalysisContentView, {
+        analysis: payload as never,
+        page: 0,
+        pageWidth: 700,
+        onClose: () => {},
+        onPageChange: () => {},
+      });
+      assert.ok(texts(el).join(" ").includes("Overview"));
+    }
+  });
+
   it("renders honest empty state without analysis", () => {
     const el = createElement(AnalysisContentView, {
       analysis: null,

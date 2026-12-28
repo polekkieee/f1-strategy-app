@@ -223,12 +223,12 @@ export interface AnalysisCorner {
   currentWearPercent: number | null;
   wearRatePerLap: number | null;
   deviationFromMeanPercent: number | null;
-  wearThresholdPercent: number;
-  lapsToWearThreshold: number | null;
+  wearThresholdPercent?: number;
+  lapsToWearThreshold?: number | null;
   thresholdLap: number | null;
   lapsToFullWear: number | null;
   avgSurfaceTempC: number | null;
-  tempWindowC: { family: string; min: number; max: number; assumed: boolean };
+  tempWindowC?: { family: string; min: number; max: number; assumed: boolean };
   tempInWindowPercent: number | null;
 }
 export interface AnalysisStint {
@@ -246,14 +246,14 @@ export interface AnalysisStint {
     frontAvgTempC: number | null;
     rearAvgTempC: number | null;
   };
-  tempWindowC: { family: string; min: number; max: number; assumed: boolean };
+  tempWindowC?: { family: string; min: number; max: number; assumed: boolean };
   pace: {
     bestLapSeconds: number | null;
     avgLapSeconds: number | null;
     degradationSecondsPerLap: number | null;
     consistencyStdDevSeconds: number | null;
-    lapsUsed: number;
-    lapsExcluded: number;
+    lapsUsed?: number;
+    lapsExcluded?: number;
   };
   fuel: {
     kgPerLap: number | null;
@@ -262,8 +262,8 @@ export interface AnalysisStint {
   };
   ers: {
     avgDeployedPerLapJ: number | null;
-    avgHarvestedPerLapJ: number | null;
-    netPerLapJ: number | null;
+    avgHarvestedPerLapJ?: number | null;
+    netPerLapJ?: number | null;
     storagePercentNow: number | null;
   };
   lapsData: {
@@ -286,17 +286,17 @@ export interface SessionAnalysis {
     corner?: string;
     value?: number;
   }[];
-  verdict: string | null;
+  verdict?: string | null;
   sectorLossSeconds: (number | null)[];
   bestSectorTimes: (number | null)[];
-  theoreticalBestSeconds: number | null;
+  theoreticalBestSeconds?: number | null;
   grid: {
     position: number | null;
     name: string | null;
     compound: string | null;
     tyreAgeLaps: number | null;
     bestLapSeconds: number | null;
-    gapToLeaderSeconds: number | null;
+    gapToLeaderSeconds?: number | null;
     isPlayer?: boolean;
   }[];
   setup: {
