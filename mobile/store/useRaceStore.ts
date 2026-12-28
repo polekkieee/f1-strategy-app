@@ -639,6 +639,7 @@ export interface TyreSet {
   // faster); null when the packet does not carry it.
   lapDeltaTimeMs?: number | null;
   recommendedSessionCode?: number | null;
+  fitted?: boolean; // on the car now; counts as a usable set
 }
 
 export function parseDamage(s: string) {

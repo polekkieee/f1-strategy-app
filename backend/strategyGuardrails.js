@@ -176,6 +176,7 @@ export function deriveRaceContext(state, config = STRATEGY_GUARDRAIL_CONFIG) {
   const availableCompounds = [
     ...new Set(
       (s.availableTires ?? [])
+        .filter((t) => !t?.fitted) // fitted set is not a pit option
         .map((t) => t?.visualCompound)
         .filter((name) => ALL_COMPOUNDS.has(name))
     ),

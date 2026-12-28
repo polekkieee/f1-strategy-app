@@ -234,7 +234,8 @@ describe("quali plan compound logic (Sam rig 2026-12-28)", () => {
     assert.ok(!compounds.includes("Inter"), compounds.join(","));
     assert.ok(!compounds.includes("Wet"), compounds.join(","));
     assert.equal(compounds[compounds.length - 1], "Soft");
-    assert.match(plan.compoundNote, /Only 1 soft set/);
+    assert.match(plan.compoundNote, /1 soft set — saved for final/);
+    assert.ok(plan.compoundNote.length <= 55, plan.compoundNote);
   });
 
   it("banker uses a used soft when softs exist for every run", () => {
@@ -258,6 +259,32 @@ describe("quali plan compound logic (Sam rig 2026-12-28)", () => {
     assert.equal(plan.available, true);
     assert.ok(plan.runs.every((r) => r.compound !== "Soft"));
     assert.equal(plan.runs[plan.runs.length - 1].compound, "Inter");
+  });
+
+  it("short quali, 2 softs (1 fitted): both runs on soft (Sam rig)", () => {
+    const plan = computeQualiPlan(
+      state({
+        sessionProfile: sessionProfileForTypeId(8), // short quali
+        sessionTimeLeft: 17 * 60 + 48,
+        weather: "Overcast",
+        weatherForecast: [{ RainPercentage: 10, TimeOffsetMinutes: 5 }],
+        carsOnFlyingLap: 0,
+        availableTires: [
+          { visualCompound: "Soft", wear: 0, lapDeltaTimeMs: 0, fitted: true },
+          { visualCompound: "Soft", wear: 0, lapDeltaTimeMs: -100 },
+          { visualCompound: "Medium", wear: 0, lapDeltaTimeMs: 900 },
+          { visualCompound: "Medium", wear: 0, lapDeltaTimeMs: 950 },
+          { visualCompound: "Hard", wear: 0, lapDeltaTimeMs: 1800 },
+          { visualCompound: "Inter", wear: 0, lapDeltaTimeMs: 4000 },
+          { visualCompound: "Wet", wear: 0, lapDeltaTimeMs: 8000 },
+        ],
+      })
+    );
+    assert.equal(plan.available, true);
+    assert.ok(plan.runs.length >= 2);
+    assert.ok(plan.runs.every((r) => r.compound === "Soft"), JSON.stringify(plan.runs));
+    assert.equal(plan.compoundNote, null);
+    assert.ok(plan.runs.some((r) => r.setFitted));
   });
 
   it("empty track pulls the banker forward, final run unchanged", () => {

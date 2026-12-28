@@ -111,6 +111,7 @@ function rankSets(sets, cfg, wetNow) {
       family: compoundFamily(s),
       wear: num(s.wear),
       lapDeltaTimeMs: num(s.lapDeltaTimeMs),
+      fitted: Boolean(s.fitted),
     }))
     .filter((s) => s.family in ranks)
     .sort((a, b) => {
@@ -251,7 +252,13 @@ export function computeQualiPlan(state, constants = {}, config = {}) {
     );
   }
   const feasibleRuns = 1 + Math.floor(windowSeconds / spacing);
-  const runCount = Math.min(cfg.maxRuns, ranked.length, feasibleRuns);
+  // With 2+ softs, plan runs on softs only: a third medium banker
+  // (Sam short quali, 2 softs) wastes track time for a time that
+  // says nothing. One soft still gets a harder banker + soft final.
+  const softCount = ranked.filter((s) => s.family === "soft").length;
+  const compoundCap =
+    !wetNow && softCount >= 2 ? softCount : ranked.length;
+  const runCount = Math.min(cfg.maxRuns, compoundCap, feasibleRuns);
 
   // Sets for the plan: best `runCount` sets, worst of those first
   // (banker), best last (final run).
@@ -275,6 +282,7 @@ export function computeQualiPlan(state, constants = {}, config = {}) {
       compound: set.visualCompound,
       setWearPercent: set.wear,
       setLapDeltaMs: set.lapDeltaTimeMs,
+      setFitted: set.fitted,
     });
   }
 
@@ -286,8 +294,8 @@ export function computeQualiPlan(state, constants = {}, config = {}) {
     const softSets = ranked.filter((s) => s.family === "soft").length;
     compoundNote =
       softSets === 0
-        ? "No soft sets left — plan runs on harder slicks, times will not be representative."
-        : `Only ${softSets} soft set${softSets === 1 ? "" : "s"} — saved for the final run, earlier runs on harder slicks.`;
+        ? "No soft sets — harder slicks, times not representative."
+        : `${softSets} soft set${softSets === 1 ? "" : "s"} — saved for final, earlier harder.`;
   }
 
   // Empty-track window: a long garage wait for the banker while

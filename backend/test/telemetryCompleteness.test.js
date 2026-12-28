@@ -175,7 +175,27 @@ describe("telemetry completeness (phase A)", () => {
       })
     );
     assert.equal(raceStore.state.availableTires[0].lapDeltaTimeMs, -850);
+    assert.equal(raceStore.state.availableTires[0].fitted, false);
     assert.equal(raceStore.state.availableTires[0].recommendedSessionCode, 6);
+  });
+
+  it("fitted set stays in inventory flagged fitted (2 softs short quali)", () => {
+    processPacket(
+      raceStore.state,
+      createTyreSetsPacket({
+        m_tyreSetData: [
+          createTyreSetData({ m_visualTyreCompound: 16, m_fitted: 1, m_available: 0 }),
+          createTyreSetData({ m_visualTyreCompound: 16, m_fitted: 0, m_available: 1 }),
+          createTyreSetData({ m_visualTyreCompound: 17, m_fitted: 0, m_available: 0 }),
+        ],
+      })
+    );
+    const softs = raceStore.state.availableTires.filter(
+      (s) => s.visualCompound === "Soft"
+    );
+    assert.equal(softs.length, 2);
+    assert.equal(softs.filter((s) => s.fitted).length, 1);
+    assert.equal(raceStore.state.availableTires.length, 2);
   });
 
   it("participants give rival names and merge into fieldCars", () => {
