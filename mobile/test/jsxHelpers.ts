@@ -20,6 +20,11 @@ function expand(element: any): any {
   if (!element || typeof element !== "object") return element;
   const type = element.type;
   if (typeof type === "function" && !RN_MOCK_NAMES.has(type.name)) {
+    if (type.prototype?.isReactComponent) {
+      const instance = new type(element.props);
+      instance.props = element.props;
+      return expand(instance.render());
+    }
     return expand(type(element.props));
   }
   // React.memo wrapper: { $$typeof, type: fn }

@@ -28,33 +28,52 @@ const analysis: SessionAnalysis = {
       currentWearPercent: 10,
       wearRatePerLap: 2,
       deviationFromMeanPercent: 0,
-      projectedWearPercent: 30,
-      projectionHorizonLaps: 10,
-      projectionAssumed: true,
+      wearThresholdPercent: 70,
+      lapsToWearThreshold: 30,
+      thresholdLap: 33,
       lapsToFullWear: 45,
       avgSurfaceTempC: 92,
+      tempWindowC: { family: "slick", min: 85, max: 100, assumed: false },
       tempInWindowPercent: 100,
     })),
     meanWearRatePerLap: 2,
+    axleWear: {
+      frontRatePerLap: 2,
+      rearRatePerLap: 2,
+      rearToFrontRatio: 1,
+      frontAvgTempC: 92,
+      rearAvgTempC: 92,
+    },
+    tempWindowC: { family: "slick", min: 85, max: 100, assumed: false },
     pace: {
       bestLapSeconds: 90,
       avgLapSeconds: 90.2,
       degradationSecondsPerLap: 0.1,
       consistencyStdDevSeconds: 0.05,
+      lapsUsed: 3,
+      lapsExcluded: 0,
     },
     fuel: { kgPerLap: 1.8, fuelKgNow: 40, projectedLapsRemaining: 22 },
-    ers: { avgDeployedPerLapJ: 1000000, storagePercentNow: 50 },
+    ers: {
+      avgDeployedPerLapJ: 1923121,
+      avgHarvestedPerLapJ: 2100000,
+      netPerLapJ: 176879,
+      storagePercentNow: 83,
+    },
     lapsData: [1, 2, 3].map((lap) => ({
       lap,
       lapTimeSeconds: 90,
       wear: { LF: lap * 2, RF: lap * 2, LR: lap * 2, RR: lap * 2 },
       surfaceTempC: { LF: 92, RF: 92, LR: 92, RR: 92 },
       fuelKg: 40,
+      ersStoragePercent: 83,
     })),
   },
   conclusions: [{ kind: "fuel-use", text: "Fuel use is 1.8 kg/lap." }],
-  sectorLossSeconds: [0.1, null, 0.2],
+  verdict: "No single tyre limit stands out.",
+  sectorLossSeconds: [0, null, 0.2],
   bestSectorTimes: [30, 30, 30],
+  theoreticalBestSeconds: 90,
   grid: [
     {
       position: 1,
@@ -62,6 +81,7 @@ const analysis: SessionAnalysis = {
       compound: "Soft",
       tyreAgeLaps: 4,
       bestLapSeconds: 79.998,
+      gapToLeaderSeconds: 0,
       isPlayer: false,
     },
     {
@@ -70,6 +90,7 @@ const analysis: SessionAnalysis = {
       compound: "Medium",
       tyreAgeLaps: 6,
       bestLapSeconds: 80.5,
+      gapToLeaderSeconds: 0.502,
       isPlayer: true,
     },
   ],
@@ -80,7 +101,13 @@ const analysis: SessionAnalysis = {
       tractionControlCode: null,
       antiLockBrakesOn: null,
     },
-    note: "Full setup packet is not parsed yet.",
+    balanceProxy: {
+      rearToFrontWearRatio: 1,
+      frontAvgTempC: 92,
+      rearAvgTempC: 92,
+      text: "Balance proxy: front and rear wear are in the same range.",
+    },
+    note: "Known settings only; advice comes from comparing your own stints A/B.",
   },
 };
 
@@ -105,6 +132,15 @@ describe("AnalysisSheet", () => {
     assert.ok(all.includes("Hamilton"));
     assert.ok(all.includes("1:19.998"));
     assert.ok(all.includes("Best lap"));
+    assert.ok(all.includes("No single tyre limit stands out."));
+    assert.ok(all.includes("Polak (YOU)"));
+    assert.ok(all.includes("+0.502"));
+    assert.ok(all.includes("S1 best"));
+    assert.ok(all.includes("Theoretical best 1:30.000"));
+    assert.ok(all.includes("1.92 MJ/lap"));
+    assert.ok(!all.includes("1923121"));
+    assert.ok(!all.includes("sampled laps"));
+    assert.ok(!all.includes("assumed horizon"));
     assert.ok(all.includes("CLOSE"));
   });
 
@@ -160,6 +196,17 @@ describe("paging and indicator", () => {
       assert.ok(p.y >= 0 && p.y <= 120);
     }
     assert.deepEqual(chartPoints([null], 300, 120), []);
+  });
+
+  it("chartPoints honours a shared domain across series", () => {
+    // Sam's Inter stint: fronts end at 17%, rears at 46%. On a shared
+    // 3-46 domain the front line must end well below the rear line,
+    // not normalised up to the same height.
+    const domain = { min: 3, max: 46 };
+    const fronts = chartPoints([3, 17], 300, 120, false, domain);
+    const rears = chartPoints([3, 46], 300, 120, false, domain);
+    assert.ok(fronts[1].y > rears[1].y + 40);
+    assert.equal(fronts[0].y, rears[0].y);
   });
 });
 

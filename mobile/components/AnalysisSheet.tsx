@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Component, useState } from "react";
 import {
   Pressable,
   ScrollView,
@@ -58,14 +58,17 @@ export function chartPoints(
   values: (number | null | undefined)[],
   width: number,
   height: number,
-  invert = false
+  invert = false,
+  domain?: { min: number; max: number }
 ): ChartPoint[] {
   const present = values.filter(
     (v): v is number => v !== null && v !== undefined && Number.isFinite(v)
   );
   if (present.length === 0 || width <= 0 || height <= 0) return [];
-  let min = Math.min(...present);
-  let max = Math.max(...present);
+  // Shared domain across series: without it each line normalises to
+  // its own min/max and every tyre line ends at the same height.
+  let min = domain ? domain.min : Math.min(...present);
+  let max = domain ? domain.max : Math.max(...present);
   if (max - min < 1e-9) {
     min -= 0.5;
     max += 0.5;
@@ -118,6 +121,14 @@ function LineChart({
   rightLabel: string;
 }) {
   const chartWidth = Math.max(120, width - 64);
+  const allValues = series.flatMap((line) =>
+    line.values.filter(
+      (v): v is number => v !== null && v !== undefined && Number.isFinite(v)
+    )
+  );
+  const domain = allValues.length
+    ? { min: Math.min(...allValues), max: Math.max(...allValues) }
+    : undefined;
   return (
     <View style={s.chartWrap}>
       <View style={s.chartAxisY}>
@@ -130,7 +141,7 @@ function LineChart({
           accessibilityLabel={`Chart from ${leftLabel} to ${rightLabel}`}
         >
           {series.map((line) => {
-            const points = chartPoints(line.values, chartWidth, height, invert);
+            const points = chartPoints(line.values, chartWidth, height, invert, domain);
             return (
               <View key={line.key} style={StyleSheet.absoluteFill}>
                 {points.slice(1).map((p, i) => {
@@ -217,6 +228,60 @@ export interface AnalysisContentViewProps {
  * bleed into the current one. The indicator follows onScroll live,
  * not only momentum end.
  */
+/**
+ * One swipeable page with its own vertical scroll. A subtle
+ * "More below" hint sits at the bottom only while content actually
+ * continues below the fold — vertical scroll next to horizontal
+ * swipe is otherwise undiscoverable.
+ */
+class AnalysisPage extends Component<
+  { title: string; pageWidth: number; children: React.ReactNode },
+  { moreBelow: boolean }
+> {
+  state = { moreBelow: false };
+  private viewH = 0;
+  private offsetY = 0;
+  private measure = (contentH: number, viewH: number, offsetY: number) => {
+    const moreBelow = contentH - viewH - offsetY > 24;
+    if (moreBelow !== this.state.moreBelow) this.setState({ moreBelow });
+  };
+  render() {
+    const { title, pageWidth, children } = this.props;
+    return (
+      <View style={[s.page, { width: pageWidth }]}>
+        <ScrollView
+          style={s.pageScroll}
+          contentContainerStyle={s.pageContent}
+          showsVerticalScrollIndicator={false}
+          scrollEventThrottle={16}
+          onContentSizeChange={(_, h) =>
+            this.measure(h, this.viewH, this.offsetY)
+          }
+          onLayout={(e) => {
+            this.viewH = e.nativeEvent.layout.height;
+          }}
+          onScroll={(e) => {
+            this.offsetY = e.nativeEvent.contentOffset.y;
+            this.measure(
+              e.nativeEvent.contentSize.height,
+              e.nativeEvent.layoutMeasurement.height,
+              e.nativeEvent.contentOffset.y
+            );
+          }}
+        >
+          <Text style={s.h}>{title}</Text>
+          {children}
+        </ScrollView>
+        {this.state.moreBelow ? (
+          <View pointerEvents="none" style={s.scrollHint}>
+            <Text style={s.scrollHintText}>More below ↓</Text>
+          </View>
+        ) : null}
+      </View>
+    );
+  }
+}
+
 export function AnalysisContentView({
   analysis,
   page,
@@ -230,16 +295,9 @@ export function AnalysisContentView({
   const empty = (text: string) => <Text style={s.body}>{text}</Text>;
 
   const pageShell = (key: string, title: string, children: React.ReactNode) => (
-    <View key={key} style={[s.page, { width: pageWidth }]}>
-      <ScrollView
-        style={s.pageScroll}
-        contentContainerStyle={s.pageContent}
-        showsVerticalScrollIndicator={false}
-      >
-        <Text style={s.h}>{title}</Text>
-        {children}
-      </ScrollView>
-    </View>
+    <AnalysisPage key={key} title={title} pageWidth={pageWidth}>
+      {children}
+    </AnalysisPage>
   );
 
   const wearValues = stint
@@ -262,8 +320,13 @@ export function AnalysisContentView({
       <>
         {stint ? (
           <Text style={s.sub}>
-            {`Stint laps ${stint.startLap}–${stint.endLap} · ${stint.compound ?? "compound unknown"} · ${analysis?.sampleCount ?? 0} sampled laps`}
+            {`Stint laps ${stint.startLap}–${stint.endLap} · ${stint.compound ?? "compound unknown"} · ${stint.laps} laps`}
           </Text>
+        ) : null}
+        {analysis?.verdict ? (
+          <View style={s.verdictBox}>
+            <Text style={s.verdictText}>{analysis.verdict}</Text>
+          </View>
         ) : null}
         {(analysis?.conclusions ?? []).slice(0, 3).map((c, i) => (
           <Text key={i} style={s.conclusion}>
@@ -280,6 +343,9 @@ export function AnalysisContentView({
       "Tyres",
       stint ? (
         <>
+          <Text style={s.sub}>
+            {`${stint.compound ?? "Tyre"} temp window ${stint.tempWindowC.min}–${stint.tempWindowC.max}°C${stint.tempWindowC.assumed ? " (assumed)" : ""} · wear countdown to ${stint.corners[0]?.wearThresholdPercent ?? 70}%`}
+          </Text>
           <LineChart
             width={contentWidth}
             series={stint.corners.map((c, i) => ({
@@ -310,8 +376,10 @@ export function AnalysisContentView({
               />
               <Text style={[s.row, s.cornerText]}>
                 {`${c.label}: ${fmt(c.currentWearPercent, 0, "%")} · ${fmt(c.wearRatePerLap, 2, "%/lap")} · avg ${fmt(c.avgSurfaceTempC, 0, "°C")} · in window ${fmt(c.tempInWindowPercent, 0, "%")}`}
-                {c.projectedWearPercent !== null && c.projectionHorizonLaps > 0
-                  ? ` · projected ${fmt(c.projectedWearPercent, 0, "%")} in ${c.projectionHorizonLaps} laps${c.projectionAssumed ? " (assumed horizon)" : ""}`
+                {c.lapsToWearThreshold !== null
+                  ? c.lapsToWearThreshold <= 0
+                    ? ` · past ${c.wearThresholdPercent}% wear`
+                    : ` · ${c.wearThresholdPercent}% wear in ~${fmt(c.lapsToWearThreshold, 1)} laps`
                   : ""}
               </Text>
             </View>
@@ -330,11 +398,16 @@ export function AnalysisContentView({
             {`Best ${formatLapTime(stint.pace.bestLapSeconds)} · avg ${formatLapTime(stint.pace.avgLapSeconds)}`}
           </Text>
           <Text style={s.row}>
-            {`Degradation ${fmt(stint.pace.degradationSecondsPerLap, 3, "s/lap")} · consistency σ ${fmt(stint.pace.consistencyStdDevSeconds, 3, "s")}`}
+            {`Degradation ${stint.pace.degradationSecondsPerLap !== null && stint.pace.degradationSecondsPerLap >= 0 ? "+" : ""}${fmt(stint.pace.degradationSecondsPerLap, 3, "s/lap")} (+ = slower) · consistency σ ${fmt(stint.pace.consistencyStdDevSeconds, 3, "s")} · ${stint.pace.lapsUsed} laps used${stint.pace.lapsExcluded > 0 ? `, ${stint.pace.lapsExcluded} outliers out` : ""}`}
           </Text>
           <Text style={s.row}>
-            {`Sector loss vs own best: ${(analysis?.sectorLossSeconds ?? []).map((v) => fmt(v, 3, "s")).join(" · ")}`}
+            {`Sector loss vs own best: ${(analysis?.sectorLossSeconds ?? []).map((v, i) => `S${i + 1} ${v === null ? "—" : v <= 0.0005 ? "best" : `+${v.toFixed(3)}s`}`).join(" · ")}`}
           </Text>
+          {analysis?.theoreticalBestSeconds ? (
+            <Text style={s.row}>
+              {`Theoretical best ${formatLapTime(analysis.theoreticalBestSeconds)} (sum of best sectors)`}
+            </Text>
+          ) : null}
           <LineChart
             width={contentWidth}
             invert
@@ -362,7 +435,7 @@ export function AnalysisContentView({
             {`Fuel use ${fmt(stint.fuel.kgPerLap, 2, " kg/lap")} · in tank ${fmt(stint.fuel.fuelKgNow, 1, " kg")} · covers ~${fmt(stint.fuel.projectedLapsRemaining, 1)} laps`}
           </Text>
           <Text style={s.row}>
-            {`ERS deployed avg ${fmt(stint.ers.avgDeployedPerLapJ, 0, " J/lap")} · storage now ${fmt(stint.ers.storagePercentNow, 0, "%")}`}
+            {`ERS deploy ${fmt(stint.ers.avgDeployedPerLapJ !== null ? stint.ers.avgDeployedPerLapJ / 1e6 : null, 2, " MJ/lap")} · harvest ${fmt(stint.ers.avgHarvestedPerLapJ !== null ? stint.ers.avgHarvestedPerLapJ / 1e6 : null, 2, " MJ/lap")} · net ${stint.ers.netPerLapJ !== null ? `${stint.ers.netPerLapJ >= 0 ? "+" : ""}${(stint.ers.netPerLapJ / 1e6).toFixed(2)} MJ/lap (${stint.ers.netPerLapJ >= 0 ? "charging" : "draining"})` : "—"} · storage now ${fmt(stint.ers.storagePercentNow, 0, "%")}`}
           </Text>
           <LineChart
             width={contentWidth}
@@ -380,12 +453,21 @@ export function AnalysisContentView({
             leftLabel={firstLap !== undefined ? `Lap ${firstLap}` : "—"}
             rightLabel={lastLap !== undefined ? `Lap ${lastLap}` : "—"}
           />
-          <Text style={s.body}>
-            {stint.fuel.kgPerLap !== null &&
-            stint.fuel.projectedLapsRemaining !== null
-              ? `At ${fmt(stint.fuel.kgPerLap, 2)} kg/lap the remaining fuel covers about ${fmt(stint.fuel.projectedLapsRemaining, 1)} more laps.`
-              : "Not enough fuel samples for a margin projection yet."}
-          </Text>
+          <Text style={s.sub}>ERS storage % per lap</Text>
+          <LineChart
+            width={contentWidth}
+            series={[
+              {
+                key: "ers",
+                color: palette.blue,
+                values: stint.lapsData.map((l) => l.ersStoragePercent),
+              },
+            ]}
+            topLabel={`${Math.max(0, ...stint.lapsData.map((l) => l.ersStoragePercent ?? 0)).toFixed(0)}%`}
+            bottomLabel={`${Math.min(100, ...stint.lapsData.map((l) => l.ersStoragePercent ?? 100)).toFixed(0)}%`}
+            leftLabel={firstLap !== undefined ? `Lap ${firstLap}` : "—"}
+            rightLabel={lastLap !== undefined ? `Lap ${lastLap}` : "—"}
+          />
         </>
       ) : (
         empty("No fuel samples yet.")
@@ -404,6 +486,7 @@ export function AnalysisContentView({
             <Text style={[s.gridCell, s.colBest, s.gridHeaderText]}>
               Best lap
             </Text>
+            <Text style={[s.gridCell, s.colGap, s.gridHeaderText]}>Gap</Text>
           </View>
           {[...analysis.grid]
             .sort((a, b) => (a.position ?? 99) - (b.position ?? 99))
@@ -416,7 +499,7 @@ export function AnalysisContentView({
                   {car.position !== null ? `P${car.position}` : "—"}
                 </Text>
                 <Text style={[s.gridCell, s.colName]} numberOfLines={1}>
-                  {car.name ?? "—"}
+                  {car.isPlayer ? `${car.name ?? "You"} (YOU)` : car.name ?? "—"}
                 </Text>
                 <View style={[s.colTyre, s.tyreCell]}>
                   <View
@@ -441,6 +524,13 @@ export function AnalysisContentView({
                 <Text style={[s.gridCell, s.colBest]}>
                   {formatLapTime(car.bestLapSeconds)}
                 </Text>
+                <Text style={[s.gridCell, s.colGap]}>
+                  {car.gapToLeaderSeconds === null
+                    ? "—"
+                    : car.gapToLeaderSeconds <= 0.0005
+                      ? "leader"
+                      : `+${car.gapToLeaderSeconds.toFixed(3)}`}
+                </Text>
               </View>
             ))}
         </View>
@@ -453,14 +543,18 @@ export function AnalysisContentView({
       "Setup",
       <>
         <Text style={s.row}>
-          {`Front brake bias ${fmt(analysis?.setup.known.frontBrakeBiasPercent, 0, "%")}`}
+          {`Front brake bias ${fmt(analysis?.setup.known.frontBrakeBiasPercent, 0, "%")}${analysis?.setup.known.antiLockBrakesOn !== null && analysis?.setup.known.antiLockBrakesOn !== undefined ? ` · ABS ${analysis.setup.known.antiLockBrakesOn ? "on" : "off"}` : ""}`}
         </Text>
+        {analysis?.setup.balanceProxy ? (
+          <Text style={s.conclusion}>{analysis.setup.balanceProxy.text}</Text>
+        ) : (
+          <Text style={s.body}>
+            Drive a stint first; balance shows up in wear and temps.
+          </Text>
+        )}
         <Text style={s.body}>
-          {analysis?.setup.note ?? "Setup data not available yet."}
-        </Text>
-        <Text style={s.body}>
-          Setup advice will compare your own stints A/B: change one thing, drive
-          a stint, and the engineer compares wear, temps and sectors.
+          {analysis?.setup.note ??
+            "Advice comes from comparing your own stints A/B."}
         </Text>
       </>
     ),
@@ -708,6 +802,25 @@ const s = StyleSheet.create({
     backgroundColor: palette.borderStrong,
   },
   dotActive: { backgroundColor: palette.accent },
+  scrollHint: {
+    position: "absolute",
+    bottom: spacing.sm,
+    alignSelf: "center",
+    backgroundColor: palette.accentTint,
+    borderRadius: radii.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+  },
+  scrollHintText: { color: palette.accent, fontSize: 12, fontWeight: "800" },
+  verdictBox: {
+    borderLeftWidth: 3,
+    borderLeftColor: palette.accent,
+    backgroundColor: palette.accentTint,
+    borderRadius: radii.md,
+    padding: spacing.md,
+  },
+  verdictText: { color: palette.text, fontSize: 17, lineHeight: 24, fontWeight: "700" },
+  colGap: { width: 84, textAlign: "right" },
   pageName: {
     color: palette.muted,
     textAlign: "center",
