@@ -209,6 +209,9 @@ export interface AnalysisSheetViewProps {
 
 export interface AnalysisContentViewProps {
   analysis: SessionAnalysis | null;
+  /** "session" or a stintId; undefined = session when >1 stint. */
+  selectedView?: string;
+  onSelectView?: (view: string) => void;
   page: number;
   pageWidth: number;
   onClose: () => void;
@@ -284,13 +287,23 @@ class AnalysisPage extends Component<
 
 export function AnalysisContentView({
   analysis,
+  selectedView,
+  onSelectView,
   page,
   pageWidth,
   onClose,
   onPageChange,
   insets = { top: 0, bottom: 0, left: 0, right: 0 },
 }: AnalysisContentViewProps) {
-  const stint = analysis?.currentStint ?? null;
+  const stints = Array.isArray(analysis?.stints) ? analysis.stints : [];
+  const view =
+    selectedView ?? (stints.length > 1 ? "session" : "current");
+  const isSession = view === "session" && !!analysis?.session;
+  const stint = isSession
+    ? (analysis!.session as unknown as SessionAnalysis["currentStint"])
+    : (stints.find((s) => String(s.stintId) === view) ??
+      analysis?.currentStint ??
+      null);
   // Version-skew tolerance: a not-yet-restarted backend (or a cached
   // snapshot) can send an older analysis shape missing newer fields
   // (tempWindowC crashed the sheet on Sam's rig, 2026-12-28). Every
@@ -302,9 +315,12 @@ export function AnalysisContentView({
   const pace = stint?.pace ?? null;
   const fuel = stint?.fuel ?? null;
   const ers = stint?.ers ?? null;
-  const conclusions = Array.isArray(analysis?.conclusions)
-    ? analysis.conclusions
-    : [];
+  const conclusions = Array.isArray(stint?.conclusions)
+    ? stint.conclusions
+    : Array.isArray(analysis?.conclusions)
+      ? analysis.conclusions
+      : [];
+  const verdict = stint?.verdict ?? analysis?.verdict ?? null;
   const grid = Array.isArray(analysis?.grid) ? analysis.grid : [];
   const setupKnown = analysis?.setup?.known ?? null;
   const contentWidth = Math.max(200, pageWidth - spacing.lg * 2);
@@ -322,7 +338,9 @@ export function AnalysisContentView({
       )
     : [];
   const wearPresent = wearValues.filter((v): v is number => v !== null);
-  const lapTimes = stint ? lapsData.map((l) => l.lapTimeSeconds) : [];
+  const lapTimes = stint
+    ? lapsData.map((l) => (l.excludedFromPace ? null : l.lapTimeSeconds))
+    : [];
   const lapPresent = lapTimes.filter((v): v is number => v !== null && v > 0);
   const fuelValues = stint ? lapsData.map((l) => l.fuelKg) : [];
   const fuelPresent = fuelValues.filter((v): v is number => v !== null);
@@ -384,9 +402,9 @@ export function AnalysisContentView({
                 <Text style={[s.gridCell, s.colGap]}>
                   {car.gapToLeaderSeconds == null
                     ? "—"
-                    : car.gapToLeaderSeconds <= 0.0005
+                    : car.position === 1
                       ? "leader"
-                      : `+${car.gapToLeaderSeconds.toFixed(3)}`}
+                      : `+${Math.max(0, car.gapToLeaderSeconds).toFixed(3)}`}
                 </Text>
               </View>
             ))}
@@ -401,12 +419,14 @@ export function AnalysisContentView({
       <>
         {stint ? (
           <Text style={s.sub}>
-            {`Stint laps ${stint.startLap}–${stint.endLap} · ${stint.compound ?? "compound unknown"} · ${stint.laps} laps`}
+            {isSession
+              ? `Session laps ${stint.startLap}–${stint.endLap} · ${analysis?.session?.stintCount ?? stints.length} stints · ${stint.laps} laps`
+              : `Stint laps ${stint.startLap}–${stint.endLap} · ${stint.compound ?? "compound unknown"} · ${stint.laps} laps`}
           </Text>
         ) : null}
-        {analysis?.verdict ? (
+        {verdict ? (
           <View style={s.verdictBox}>
-            <Text style={s.verdictText}>{analysis.verdict}</Text>
+            <Text style={s.verdictText}>{verdict}</Text>
           </View>
         ) : null}
         {conclusions.slice(0, 3).map((c, i) => (
@@ -429,6 +449,13 @@ export function AnalysisContentView({
               ? `${stint.compound ?? "Tyre"} temp window ${tempWindow.min}–${tempWindow.max}°C${tempWindow.assumed ? " (assumed)" : ""} · wear countdown to ${corners[0]?.wearThresholdPercent ?? 70}%`
               : `${stint.compound ?? "Tyre"} · wear countdown to ${corners[0]?.wearThresholdPercent ?? 70}%`}
           </Text>
+          {isSession
+            ? (analysis?.session?.stintSummaries ?? []).map((sm) => (
+                <Text key={sm.index} style={s.row}>
+                  {`Stint ${sm.index} ${sm.compound ?? ""} laps ${sm.startLap}–${sm.endLap}: end wear LF ${fmt(sm.endWearPercent.LF, 0, "%")} RF ${fmt(sm.endWearPercent.RF, 0, "%")} LR ${fmt(sm.endWearPercent.LR, 0, "%")} RR ${fmt(sm.endWearPercent.RR, 0, "%")}`}
+                </Text>
+              ))
+            : null}
           <LineChart
             width={contentWidth}
             series={corners.map((c, i) => ({
@@ -481,14 +508,19 @@ export function AnalysisContentView({
             {`Best ${formatLapTime(pace?.bestLapSeconds)} · avg ${formatLapTime(pace?.avgLapSeconds)}`}
           </Text>
           <Text style={s.row}>
-            {`Degradation ${pace?.degradationSecondsPerLap != null && pace.degradationSecondsPerLap >= 0 ? "+" : ""}${fmt(pace?.degradationSecondsPerLap, 3, "s/lap")} (+ = slower) · consistency σ ${fmt(pace?.consistencyStdDevSeconds, 3, "s")} · ${pace?.lapsUsed ?? lapsData.length} laps used${(pace?.lapsExcluded ?? 0) > 0 ? `, ${pace?.lapsExcluded} outliers out` : ""}`}
+            {`Degradation ${pace?.degradationSecondsPerLap != null && pace.degradationSecondsPerLap >= 0 ? "+" : ""}${fmt(pace?.degradationSecondsPerLap, 3, "s/lap")} (+ = slower) · consistency σ ${fmt(pace?.consistencyStdDevSeconds, 3, "s")} · ${pace?.lapsUsed ?? lapsData.length} laps used${(pace?.lapsExcluded ?? 0) > 0 ? `, ${pace?.lapsExcluded} excluded` : ""}`}
           </Text>
           <Text style={s.row}>
-            {`Sector loss vs own best: ${(analysis?.sectorLossSeconds ?? []).map((v, i) => `S${i + 1} ${v === null ? "—" : v <= 0.0005 ? "best" : `+${v.toFixed(3)}s`}`).join(" · ")}`}
+            {`Sector loss vs own best: ${(pace?.sectorLossSeconds ?? analysis?.sectorLossSeconds ?? []).map((v, i) => `S${i + 1} ${v === null ? "—" : v <= 0.0005 ? "best" : `+${v.toFixed(3)}s`}`).join(" · ")}`}
           </Text>
-          {analysis?.theoreticalBestSeconds ? (
+          {(pace?.theoreticalBestSeconds ?? analysis?.theoreticalBestSeconds) ? (
             <Text style={s.row}>
-              {`Theoretical best ${formatLapTime(analysis.theoreticalBestSeconds)} (sum of best sectors)`}
+              {`Theoretical best ${formatLapTime(pace?.theoreticalBestSeconds ?? analysis?.theoreticalBestSeconds)} (sum of best sectors)`}
+            </Text>
+          ) : null}
+          {(pace?.excludedLaps?.length ?? 0) > 0 ? (
+            <Text style={s.sub}>
+              {`Excluded from pace: ${pace!.excludedLaps!.map((l) => `lap ${l.lap} (${l.kind})`).join(" · ")}`}
             </Text>
           ) : null}
           <LineChart
@@ -515,7 +547,7 @@ export function AnalysisContentView({
       stint ? (
         <>
           <Text style={s.row}>
-            {`Fuel use ${fmt(fuel?.kgPerLap, 2, " kg/lap")} · in tank ${fmt(fuel?.fuelKgNow, 1, " kg")} · covers ~${fmt(fuel?.projectedLapsRemaining, 1)} laps`}
+            {`Fuel use ${fmt(fuel?.kgPerLap, 2, " kg/lap")}${fuel?.totalUsedKg != null ? ` · total used ${fmt(fuel.totalUsedKg, 1, " kg")}` : ""} · in tank ${fmt(fuel?.fuelKgNow, 1, " kg")} · covers ~${fmt(fuel?.projectedLapsRemaining, 1)} laps`}
           </Text>
           <Text style={s.row}>
             {`ERS deploy ${fmt(ers?.avgDeployedPerLapJ != null ? ers.avgDeployedPerLapJ / 1e6 : null, 2, " MJ/lap")} · harvest ${fmt(ers?.avgHarvestedPerLapJ != null ? ers.avgHarvestedPerLapJ / 1e6 : null, 2, " MJ/lap")} · net ${ers?.netPerLapJ != null ? `${ers.netPerLapJ >= 0 ? "+" : ""}${(ers.netPerLapJ / 1e6).toFixed(2)} MJ/lap (${ers.netPerLapJ >= 0 ? "charging" : "draining"})` : "—"} · storage now ${fmt(ers?.storagePercentNow, 0, "%")}`}
@@ -601,6 +633,36 @@ export function AnalysisContentView({
           <Text style={s.closeText}>CLOSE</Text>
         </Pressable>
       </View>
+      {stints.length > 0 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={s.selector}
+          contentContainerStyle={s.selectorContent}
+        >
+          {[
+            ...(analysis?.session
+              ? [{ key: "session", label: `Session · ${stints.length} stint${stints.length === 1 ? "" : "s"}` }]
+              : []),
+            ...stints.map((st, i) => ({
+              key: String(st.stintId),
+              label: `Stint ${i + 1} · ${st.compound ?? "?"} · laps ${st.startLap}–${st.endLap}`,
+            })),
+          ].map((opt) => (
+            <Pressable
+              key={opt.key}
+              accessibilityRole="button"
+              accessibilityLabel={`Show ${opt.label}`}
+              onPress={() => onSelectView?.(opt.key)}
+              style={[s.chip, view === opt.key && s.chipActive]}
+            >
+              <Text style={[s.chipText, view === opt.key && s.chipTextActive]}>
+                {opt.label}
+              </Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      ) : null}
       <ScrollView
         horizontal
         pagingEnabled
@@ -652,6 +714,7 @@ export function AnalysisSheetView({
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [page, setPage] = useState(0);
+  const [selectedView, setSelectedView] = useState<string | undefined>(undefined);
   // The page is exactly as wide as the ScrollView viewport: window
   // minus safe-area insets minus the sheet's own horizontal padding.
   // Anything else makes paging snap to a different width than the
@@ -669,6 +732,8 @@ export function AnalysisSheetView({
     >
       <AnalysisContentView
         analysis={analysis}
+        selectedView={selectedView}
+        onSelectView={setSelectedView}
         page={page}
         pageWidth={pageWidth}
         onClose={onClose}
@@ -839,6 +904,15 @@ const s = StyleSheet.create({
   },
   verdictText: { color: palette.text, fontSize: 17, lineHeight: 24, fontWeight: "700" },
   colGap: { width: 84, textAlign: "right" },
+  selector: { flexGrow: 0, marginBottom: spacing.sm },
+  selectorContent: { gap: spacing.sm, paddingRight: spacing.sm },
+  chip: {
+    minHeight: 36, justifyContent: "center", paddingHorizontal: spacing.md,
+    borderRadius: radii.pill, borderWidth: 1, borderColor: palette.border,
+  },
+  chipActive: { borderColor: palette.accent, backgroundColor: palette.accentTint },
+  chipText: { color: palette.muted, fontSize: 13, fontWeight: "800" },
+  chipTextActive: { color: palette.accent },
   pageName: {
     color: palette.muted,
     textAlign: "center",

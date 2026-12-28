@@ -303,3 +303,56 @@ test("analysis payload always emits the fields the sheet reads (empty and single
   assert.ok("avgHarvestedPerLapJ" in stint.ers && "netPerLapJ" in stint.ers);
   assert.ok("lapsUsed" in stint.pace && "lapsExcluded" in stint.pace);
 });
+
+test("two-stint race: both stints retained, session aggregate, out/in laps excluded", () => {
+  const state = createInitialState();
+  state.totalLaps = 17;
+  state.sessionProfile = { family: "race" };
+  const stint1 = [1,2,3,4,5,6,7,8,9,10].map((lap) =>
+    sample(lap, { stintId: 0, compound: "Medium", lapTimeSeconds: lap === 1 ? 95 : lap === 10 ? 100 : 80 + lap * 0.1, pitLap: lap === 10, sectorTimes: [27, 26, 27] }));
+  const stint2 = [11,12,13,14,15,16,17].map((lap) =>
+    sample(lap, { stintId: 1, compound: "Soft", lapTimeSeconds: lap === 11 ? 98.736 : 79.864 + (lap - 12) * 0.284, sectorTimes: [26.5, 26.4, 27] }));
+  const a = computeSessionAnalysis(state, [...stint1, ...stint2]);
+  assert.equal(a.stints.length, 2);
+  assert.equal(a.stints[0].compound, "Medium");
+  assert.equal(a.stints[1].compound, "Soft");
+  assert.ok(a.stints[0].verdict !== undefined && a.stints[1].conclusions.length >= 0);
+  // Out lap 11 excluded explicitly, labelled in lapsData + pace.
+  const s2 = a.stints[1];
+  assert.equal(s2.lapsData[0].kind, "out");
+  assert.equal(s2.lapsData[0].excludedFromPace, true);
+  assert.ok(s2.pace.excludedLaps.some((l) => l.lap === 11 && l.kind === "out"));
+  assert.equal(s2.pace.lapsUsed, 6);
+  assert.ok(s2.pace.avgLapSeconds < 82, "avg must not include 98.736 out lap");
+  assert.equal(s2.pace.degradationSecondsPerLap, 0.284);
+  // In lap 10 excluded from stint 1 pace.
+  assert.ok(a.stints[0].pace.excludedLaps.some((l) => l.lap === 10 && l.kind === "in"));
+  // Session aggregate covers whole race with comparison verdict.
+  assert.equal(a.session.stintCount, 2);
+  assert.equal(a.session.laps, 17);
+  assert.equal(a.session.lapsData.length, 17);
+  assert.match(a.session.verdict, /Stint 1 \(Medium laps 1–10\)/);
+  assert.match(a.session.verdict, /Stint 2 \(Soft laps 11–17\)/);
+  assert.ok(a.session.pace.excludedLaps.some((l) => l.lap === 11));
+  assert.ok(a.session.fuel.totalUsedKg > 0);
+  assert.equal(a.session.stintSummaries.length, 2);
+});
+
+test("grid GAP in race is real race gap, only P1 is leader (Sam 2026-12-28)", () => {
+  const state = createInitialState();
+  state.sessionProfile = { family: "race" };
+  state.fieldCars = [
+    { carIndex: 0, position: 1, name: "Leclerc", visualCompound: "Hard", tyreAgeLaps: 8, gapToLeaderSeconds: 0 },
+    { carIndex: 1, position: 2, name: "Verstappen", visualCompound: "Soft", tyreAgeLaps: 8, isPlayer: true, gapToLeaderSeconds: 2.431 },
+    { carIndex: 2, position: 3, name: "Piastri", visualCompound: "Soft", tyreAgeLaps: 6, gapToLeaderSeconds: 4.102 },
+    { carIndex: 3, position: 4, name: "Norris", visualCompound: "Medium", tyreAgeLaps: 8, gapToLeaderSeconds: 5.77 },
+  ];
+  state.gridBestLapTimes = [80.601, 79.864, 80.267, 79.648];
+  const a = computeSessionAnalysis(state, [sample(1), sample(2)]);
+  assert.deepEqual(a.grid.map((c) => c.gapToLeaderSeconds), [0, 2.431, 4.102, 5.77]);
+  // Quali: delta to P1 best time.
+  state.sessionProfile = { family: "qualifying" };
+  const q = computeSessionAnalysis(state, [sample(1), sample(2)]);
+  assert.equal(q.grid[0].gapToLeaderSeconds, 0);
+  assert.equal(q.grid[3].gapToLeaderSeconds, 0); // clamped, never negative/"leader" for P4 in UI by position check
+});

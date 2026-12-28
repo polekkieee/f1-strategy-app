@@ -155,6 +155,45 @@ describe("AnalysisSheet", () => {
   });
 
 
+  it("stint selector + session view, only P1 is grid leader", () => {
+    const two = structuredClone(analysis) as never as Record<string, any>;
+    const s1 = structuredClone(two.currentStint);
+    s1.compound = "Medium"; s1.startLap = 1; s1.endLap = 10; s1.laps = 10;
+    s1.verdict = "Stint one verdict.";
+    const s2 = structuredClone(two.currentStint);
+    s2.stintId = 1; s2.compound = "Soft"; s2.startLap = 11; s2.endLap = 17; s2.laps = 7;
+    s2.pace.excludedLaps = [{ lap: 11, kind: "out" }];
+    two.stints = [s1, s2];
+    two.currentStint = s2;
+    two.session = { ...structuredClone(s2), startLap: 1, endLap: 17, laps: 17, stintCount: 2,
+      verdict: "Stint 1 (Medium laps 1–10): avg 1:21.000. Stint 2 (Soft laps 11–17): avg 1:20.500.",
+      conclusions: [{ kind: "stint-comparison", text: "comparison" }],
+      stintSummaries: [
+        { index: 1, compound: "Medium", startLap: 1, endLap: 10, laps: 10, bestLapSeconds: 80.5, avgLapSeconds: 81, degradationSecondsPerLap: 0.1, endWearPercent: { LF: 40, RF: 40, LR: 55, RR: 55 } },
+        { index: 2, compound: "Soft", startLap: 11, endLap: 17, laps: 7, bestLapSeconds: 79.864, avgLapSeconds: 80.5, degradationSecondsPerLap: 0.284, endWearPercent: { LF: 30, RF: 30, LR: 45, RR: 45 } },
+      ] };
+    two.grid = [
+      { position: 1, name: "Leclerc", compound: "Hard", tyreAgeLaps: 8, bestLapSeconds: 80.601, gapToLeaderSeconds: 0 },
+      { position: 2, name: "Verstappen", compound: "Soft", tyreAgeLaps: 8, bestLapSeconds: 79.864, gapToLeaderSeconds: 2.431, isPlayer: true },
+      { position: 4, name: "Norris", compound: "Medium", tyreAgeLaps: 8, bestLapSeconds: 79.648, gapToLeaderSeconds: 5.77 },
+    ];
+    const sessionEl = createElement(AnalysisContentView, {
+      analysis: two as never, page: 1, pageWidth: 700, onClose: () => {}, onPageChange: () => {},
+    });
+    const all = texts(sessionEl).join(" | ");
+    assert.ok(all.includes("Session · 2 stints"));
+    assert.ok(all.includes("Stint 1 · Medium · laps 1–10"));
+    assert.ok(all.includes("Stint 2 · Soft · laps 11–17"));
+    assert.ok(all.includes("Session laps 1–17"));
+    assert.equal((all.match(/leader/g) ?? []).length, 1);
+    assert.ok(all.includes("+2.431") && all.includes("+5.770"));
+    const stintEl = createElement(AnalysisContentView, {
+      analysis: two as never, selectedView: "0", page: 1, pageWidth: 700,
+      onClose: () => {}, onPageChange: () => {},
+    });
+    assert.ok(texts(stintEl).join(" | ").includes("Stint one verdict."));
+  });
+
   it("renders old-shape payload without tempWindowC (version skew, Sam rig crash 2026-12-28)", () => {
     const old = structuredClone(analysis) as never as Record<string, any>;
     delete old.currentStint.tempWindowC;

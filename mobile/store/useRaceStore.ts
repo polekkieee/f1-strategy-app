@@ -254,11 +254,15 @@ export interface AnalysisStint {
     consistencyStdDevSeconds: number | null;
     lapsUsed?: number;
     lapsExcluded?: number;
+    excludedLaps?: { lap: number; kind: string }[];
+    sectorLossSeconds?: (number | null)[];
+    theoreticalBestSeconds?: number | null;
   };
   fuel: {
     kgPerLap: number | null;
     fuelKgNow: number | null;
     projectedLapsRemaining: number | null;
+    totalUsedKg?: number | null;
   };
   ers: {
     avgDeployedPerLapJ: number | null;
@@ -266,8 +270,13 @@ export interface AnalysisStint {
     netPerLapJ?: number | null;
     storagePercentNow: number | null;
   };
+  conclusions?: { kind: string; text: string }[];
+  verdict?: string | null;
   lapsData: {
     lap: number;
+    stintId?: number;
+    kind?: string;
+    excludedFromPace?: boolean;
     lapTimeSeconds: number | null;
     wear: Record<string, number | null>;
     surfaceTempC: Record<string, number | null>;
@@ -280,6 +289,15 @@ export interface SessionAnalysis {
   sampleCount: number;
   stints: AnalysisStint[];
   currentStint: AnalysisStint | null;
+  session?: (AnalysisStint & {
+    stintCount: number;
+    stintSummaries: {
+      index: number; compound: string | null; startLap: number; endLap: number;
+      laps: number; bestLapSeconds: number | null; avgLapSeconds: number | null;
+      degradationSecondsPerLap: number | null;
+      endWearPercent: Record<string, number | null>;
+    }[];
+  }) | null;
   conclusions: {
     kind: string;
     text: string;
