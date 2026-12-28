@@ -82,12 +82,12 @@ export function StatusStripView({
         {showAnalysis && onOpenAnalysis && (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Open session analysis"
+            accessibilityLabel="Open monitor"
             hitSlop={8}
             onPress={onOpenAnalysis}
             style={({ pressed }) => [s.summaryBtn, pressed && s.pressed]}
           >
-            <Text style={s.summaryBtnText}>ANALYSE</Text>
+            <Text style={s.summaryBtnText}>MONITOR</Text>
           </Pressable>
         )}
         {isCompleted && (
