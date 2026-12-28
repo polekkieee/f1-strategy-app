@@ -718,3 +718,56 @@ test("quali abort guardrail: invalid flying lap may abort", () => {
   assert.equal(violations.includes("abort-valid-flying-lap"), false);
   assert.equal(advice.action, "ABORT_RUN");
 });
+
+test("quali in-lap rain: PUSH rejected, BOX with session assessment (Sam rig)", () => {
+  // 4:22 left, P3 1:29.625, cut P10 1:31.457 (-1.832 IN),
+  // 73% rain in 5 min, clear in-lap. Dash said PUSH finish the lap.
+  const grid = [88.9, 89.2, 89.625, 90.1, 90.4, 90.8, 91.0, 91.2, 91.35, 91.457, 92.0];
+  const sam = {
+    sessionProfile: sessionProfileForTypeId(6), // Q2, cut P10
+    sessionTimeLeft: 262,
+    playerPosition: 3,
+    bestLapTime: 89.625,
+    gridBestLapTimes: grid,
+    driverStatus: 2, // in lap
+    pitStatus: "none",
+    pitStatusCode: 0,
+    currentLapInvalid: false,
+    sector: 1,
+    weatherForecast: [{ TimeOffsetMinutes: 5, Weather: "Light Rain", RainPercentage: 73 }],
+    availableTires: [{ visualCompound: "Medium", actualCompound: "C4", wear: 5, usableLife: 5 }],
+  };
+  const { advice, violations } = validateQualiAdvice(
+    { action: "PUSH", compound: "Current", inMinutes: 0, confidence: "high", explanation: "finish the lap — started before the flag, it counts" },
+    sam
+  );
+  assert.ok(violations.includes("push-not-flying-lap"));
+  assert.equal(advice.action, "BOX_THIS_LAP");
+  assert.match(advice.explanation, /P3 safe inside the cut, rain worsening, no more dry runs/);
+
+  // Same lap mislabelled flying by driverStatus but running at
+  // cooldown pace: lap-kind refinement still catches it.
+  const mislabelled = {
+    ...sam,
+    driverStatus: 1,
+    trackLength: 5000,
+    lapDistance: 3000,
+    currentLapTimeMs: 75000, // expected ~53.8s at best pace
+  };
+  assert.equal(deriveQualiContext(mislabelled).lapType, "in");
+  const again = validateQualiAdvice(
+    { action: "PUSH", compound: "Current", inMinutes: 0, confidence: "high", explanation: "push" },
+    mislabelled
+  );
+  assert.equal(again.advice.action, "BOX_THIS_LAP");
+
+  // Genuine flying lap at pace: PUSH still allowed.
+  const flying = { ...mislabelled, currentLapTimeMs: 53500, weatherForecast: [] };
+  assert.equal(deriveQualiContext(flying).lapType, "flying");
+  const ok = validateQualiAdvice(
+    { action: "PUSH", compound: "Current", inMinutes: 0, confidence: "high", explanation: "push" },
+    flying
+  );
+  assert.deepEqual(ok.violations, []);
+  assert.equal(ok.advice.action, "PUSH");
+});

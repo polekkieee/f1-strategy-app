@@ -95,7 +95,7 @@ export function VerdictPanelView({
             compact && s.whyCompact,
             verdict.error ? s.error : null,
           ]}
-          numberOfLines={verdict.plan ? 1 : 2}
+          numberOfLines={2}
         >
           {reason}
         </Text>

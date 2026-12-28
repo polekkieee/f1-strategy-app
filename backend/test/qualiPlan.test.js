@@ -300,3 +300,58 @@ describe("quali plan compound logic (Sam rig 2026-12-28)", () => {
     assert.equal(busy.trafficNote, null);
   });
 });
+
+describe("quali plan rain urgency (Sam rig 2026-12-28)", () => {
+  it("35% rain in 5 min, no time set: out now, not OUT 1:53", () => {
+    const plan = computeQualiPlan(
+      state({
+        sessionTimeLeft: 9 * 60 + 42,
+        bestLapTime: 0,
+        lastLapTime: 0,
+        weather: "Overcast",
+        weatherForecast: [{ RainPercentage: 35, TimeOffsetMinutes: 5 }],
+        carsOnFlyingLap: 0,
+        availableTires: [
+          { visualCompound: "Medium", wear: 0, lapDeltaTimeMs: 900, fitted: true },
+          { visualCompound: "Medium", wear: 80, lapDeltaTimeMs: 1500 },
+          { visualCompound: "Hard", wear: 75, lapDeltaTimeMs: 2200 },
+          { visualCompound: "Inter", wear: 0, lapDeltaTimeMs: 4000 },
+          { visualCompound: "Inter", wear: 0, lapDeltaTimeMs: 4100 },
+          { visualCompound: "Wet", wear: 0, lapDeltaTimeMs: 8000 },
+        ],
+      })
+    );
+    assert.equal(plan.available, true);
+    assert.ok(plan.runs[0].departInSeconds <= 60, String(plan.runs[0].departInSeconds));
+    assert.equal(plan.runs[0].departClock, "9:42");
+    assert.match(plan.rainNote, /Rain 35% in 5 min — out now, no time set/);
+    assert.equal(plan.compoundNote, "No softs — harder slicks only.");
+    assert.match(plan.constraintNote, /Only 1 usable slick set — 1 run/);
+  });
+
+  it("rain urgency front-loads multiple runs when sets allow", () => {
+    const plan = computeQualiPlan(
+      state({
+        sessionTimeLeft: 9 * 60 + 42,
+        bestLapTime: 0,
+        lastLapTime: 0,
+        weatherForecast: [{ RainPercentage: 38, TimeOffsetMinutes: 5 }],
+      })
+    );
+    assert.equal(plan.available, true);
+    assert.ok(plan.runCount >= 2, String(plan.runCount));
+    assert.equal(plan.runs[0].role, "banker");
+    assert.ok(plan.runs[0].departInSeconds <= 60);
+    assert.ok(plan.runs[1].departInSeconds > plan.runs[0].departInSeconds);
+  });
+
+  it("meaningful rain with a safe time set pulls final forward, no panic", () => {
+    const plan = computeQualiPlan(
+      state({
+        weatherForecast: [{ RainPercentage: 35, TimeOffsetMinutes: 10 }],
+      })
+    );
+    assert.equal(plan.available, true);
+    assert.match(plan.rainNote, /final run pulled forward/);
+  });
+});

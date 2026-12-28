@@ -743,7 +743,8 @@ export function buildCenterPlan(
     (r) => completed.has(r.role) && !plan.runs.some((c) => c.role === r.role)
   );
   const runs = [...toRuns(snapshotDone), ...toRuns(plan.runs)];
-  const notes = [plan.compoundNote, plan.trafficNote, plan.cutNote, plan.rainNote].filter(Boolean).join(" ");
+  // Rain first: it is the reason the schedule looks like it does.
+  const notes = [plan.rainNote, plan.compoundNote, plan.constraintNote, plan.trafficNote, plan.cutNote].filter(Boolean).join(" ");
 
   if (decision === "proposed") {
     return {
@@ -751,7 +752,9 @@ export function buildCenterPlan(
       headline: "PLAN READY",
       reason: `SESSION PLAN · ${plan.runs.length} RUN${plan.runs.length === 1 ? "" : "S"}`,
       explanation: notes || plan.summary,
-      urgent: false,
+      // A plan whose first run is due now (rain urgency) reads
+      // urgent, agreeing with the OUT LAP NOW verdict it replaces.
+      urgent: inGarage && (plan.runs[0]?.departInSeconds ?? 1) <= 0,
     };
   }
 
@@ -1046,7 +1049,16 @@ export function buildQualiVerdict(
     explanation: advice.explanation || null,
     urgent: QUALI_URGENT_ACTIONS.has(advice.action),
     generateLabel: base.generateLabel.replace("PLAN", "RUN PLAN"),
-    showGenerate: !(race && race.sessionTimeLeft > 0 && race.sessionTimeLeft <= 60),
+    // No GENERATE mid-lap (any lap kind) or when rain has killed
+    // the session's dry running (Sam rig: in-lap, 73% rain in 5).
+    showGenerate: !(
+      race &&
+      ((race.sessionTimeLeft > 0 && race.sessionTimeLeft <= 60) ||
+        (race.driverStatus >= 1 && race.driverStatus <= 4) ||
+        (race.weatherForecast ?? []).some(
+          (f) => f.RainPercentage >= 50 && f.TimeOffsetMinutes * 60 <= race.sessionTimeLeft
+        ))
+    ),
     plan: null,
   };
 }

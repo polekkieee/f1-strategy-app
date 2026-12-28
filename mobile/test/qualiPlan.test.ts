@@ -200,3 +200,53 @@ describe("flying lap final minute (Sam rig 2026-12-28)", () => {
     assert.equal(data.verdict.showGenerate, false);
   });
 });
+
+describe("quali rain urgency + in-lap (Sam rig 2026-12-28)", () => {
+  it("rain plan due now reads urgent, rain note first, full text", () => {
+    const rainPlan: QualiPlan = {
+      available: true,
+      reason: null,
+      runCount: 1,
+      summary: "1 run: out 9:42 on medium.",
+      rainNote: "Rain 35% in 5 min — out now, no time set.",
+      compoundNote: "No softs — harder slicks only.",
+      constraintNote: "Only 1 usable slick set — 1 run.",
+      runs: [
+        { index: 1, role: "only", departAtTimeLeftSeconds: 582, departClock: "9:42", departInSeconds: 0, pushStartClock: "8:00", compound: "Medium", setWearPercent: 0, setLapDeltaMs: 900 },
+      ],
+    };
+    const data = buildDashData(
+      race({ qualiPlan: rainPlan, sessionTimeLeft: 582, bestLapTime: 0 }),
+      strategy, false, 1
+    );
+    assert.equal(data.verdict.urgent, true);
+    assert.match(data.verdict.explanation ?? "", /^Rain 35% in 5 min/);
+    assert.match(data.verdict.explanation ?? "", /Only 1 usable slick set/);
+    assert.equal(data.verdict.showGenerate, false);
+  });
+
+  it("in-lap in worsening rain: BOX headline, no GENERATE", () => {
+    const boxStrategy: StrategyInput = {
+      ...strategy,
+      qualiAdvice: {
+        action: "BOX_THIS_LAP",
+        compound: "Current",
+        inMinutes: 0,
+        explanation: "in lap — P3 safe inside the cut, rain worsening, no more dry runs",
+      } as StrategyInput["qualiAdvice"],
+    };
+    const data = buildDashData(
+      race({
+        qualiPlan: null,
+        sessionTimeLeft: 262,
+        driverStatus: 2,
+        playerPosition: 3,
+        bestLapTime: 89.625,
+        weatherForecast: [{ TimeOffsetMinutes: 5, Weather: "Light Rain", RainPercentage: 73 }],
+      }),
+      boxStrategy, false, 1, { decision: "ignored", approvedSignature: null }
+    );
+    assert.equal(data.verdict.headline, "BOX THIS LAP");
+    assert.equal(data.verdict.showGenerate, false);
+  });
+});

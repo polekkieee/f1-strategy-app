@@ -370,6 +370,7 @@ export interface QualiPlan {
   cutNote?: string | null;
   rainNote?: string | null;
   compoundNote?: string | null;
+  constraintNote?: string | null;
   trafficNote?: string | null;
   weakestProvenance?: "measured" | "seed" | "assumed";
 }

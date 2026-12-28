@@ -36,9 +36,12 @@ export const QUALI_PLAN_CONFIG = {
   betweenRunsBufferSeconds: 45,
   // A set counts as usable for a push lap below this wear.
   usableWearMaxPercent: 60,
-  // Rain at/above this probability inside the session pulls the
-  // final run earlier: bank the lap before the rain, not after.
-  rainPullForwardPercent: 50,
+  // Rain at/above this probability inside the session is meaningful
+  // (same threshold as the rain trigger): it pulls runs forward.
+  // Sam rig 2026-12-28: 35% in 5 min, no time set, plan still said
+  // OUT 1:53 — the old 50% threshold ignored the rain entirely and
+  // contradicted the dash's own OUT LAP NOW verdict.
+  rainPullForwardPercent: 30,
   // Assumed average speed to estimate lap time before any timed lap
   // exists (session start). ~198 km/h; labelled assumed and replaced
   // by the driver's own best/last lap as soon as one lands.
@@ -207,17 +210,28 @@ export function computeQualiPlan(state, constants = {}, config = {}) {
   // Final run only needs departure -> push-lap start before the flag.
   const finalDepartureTimeLeft = outLapSeconds + runCfg.marginSeconds;
 
-  // Rain inside the session pulls the final run forward to finish
-  // its push lap before the rain arrives, when that is still
-  // feasible. Forecast offsets are minutes from now.
-  const rain = (state.weatherForecast ?? []).find(
-    (f) => (f?.RainPercentage ?? 0) >= cfg.rainPullForwardPercent
-  );
+  // Rain inside the session pulls runs forward to bank a lap before
+  // it arrives. Forecast offsets are minutes from now; earliest
+  // meaningful entry wins.
+  const rain = (state.weatherForecast ?? [])
+    .filter((f) => (f?.RainPercentage ?? 0) >= cfg.rainPullForwardPercent)
+    .sort((a, b) => (a.TimeOffsetMinutes ?? 0) - (b.TimeOffsetMinutes ?? 0))[0];
   const rainInSeconds = rain ? rain.TimeOffsetMinutes * 60 : null;
   const wetExpected = rainInSeconds !== null && rainInSeconds <= timeLeft;
+  // Urgent rain: no banker on the board yet, outside the cut, or
+  // rain more likely than not. Then the schedule front-loads —
+  // first run out NOW, later runs spaced after it — instead of
+  // counting back from the flag into the rain. This is the same
+  // call the verdict makes (OUT LAP NOW); plan and verdict agree.
+  const noTimeSet = !(num(state.bestLapTime) > 0);
+  const cutEarly = computeQualiCut(state);
+  const rainUrgent =
+    wetExpected &&
+    rainInSeconds <= cycleSeconds + cfg.betweenRunsBufferSeconds &&
+    (noTimeSet || rain.RainPercentage >= 50 || cutEarly?.insideCut === false);
   let finalDeparture = finalDepartureTimeLeft;
   let rainNote = null;
-  if (wetExpected) {
+  if (wetExpected && !rainUrgent) {
     // Push lap must end before rain: departure timeLeft must be at
     // least out + push + margin measured back from rain arrival.
     const rainDeadlineTimeLeft =
@@ -226,6 +240,11 @@ export function computeQualiPlan(state, constants = {}, config = {}) {
       finalDeparture = rainDeadlineTimeLeft;
       rainNote = `Rain ${rain.RainPercentage}% in ${rain.TimeOffsetMinutes} min — final run pulled forward.`;
     }
+  }
+  if (rainUrgent) {
+    rainNote = noTimeSet
+      ? `Rain ${rain.RainPercentage}% in ${rain.TimeOffsetMinutes} min — out now, no time set.`
+      : `Rain ${rain.RainPercentage}% in ${rain.TimeOffsetMinutes} min — banker out now.`;
   }
 
   // Actually wet now (not merely forecast): only then do inter/wet
@@ -267,7 +286,13 @@ export function computeQualiPlan(state, constants = {}, config = {}) {
   const runs = [];
   for (let i = 0; i < runCount; i++) {
     const runsAfter = runCount - 1 - i;
-    const departAtTimeLeft = finalDeparture + runsAfter * spacing;
+    // Urgent rain front-loads: first run departs now, the rest are
+    // spaced after it (never past the flag-feasible final departure,
+    // which feasibleRuns already guarantees). Dry plans count back
+    // from the flag as before.
+    const departAtTimeLeft = rainUrgent
+      ? timeLeft - i * spacing
+      : finalDeparture + runsAfter * spacing;
     const set = planSets[i];
     runs.push({
       index: i + 1,
@@ -294,8 +319,18 @@ export function computeQualiPlan(state, constants = {}, config = {}) {
     const softSets = ranked.filter((s) => s.family === "soft").length;
     compoundNote =
       softSets === 0
-        ? "No soft sets — harder slicks, times not representative."
+        ? "No softs — harder slicks only."
         : `${softSets} soft set${softSets === 1 ? "" : "s"} — saved for final, earlier harder.`;
+  }
+
+  // Honest constraint when sets, not time, cap the run count
+  // (Sam rig: 9:42 left, 6 sets shown, plan said 1 run with no
+  // explanation — only the fitted medium was a usable slick, the
+  // rest worn or wet compounds; softs genuinely exhausted, the
+  // dash sets line showed no SOFT either).
+  let constraintNote = null;
+  if (ranked.length < feasibleRuns && ranked.length < cfg.maxRuns) {
+    constraintNote = `Only ${ranked.length} usable ${wetNow ? "wet" : "slick"} set${ranked.length === 1 ? "" : "s"} — ${runCount} run${runCount === 1 ? "" : "s"}.`;
   }
 
   // Empty-track window: a long garage wait for the banker while
@@ -351,6 +386,7 @@ export function computeQualiPlan(state, constants = {}, config = {}) {
     cutNote,
     rainNote,
     compoundNote,
+    constraintNote,
     trafficNote,
     cycleSeconds: round1(cycleSeconds),
     paceLapSeconds: round1(paceLapSeconds),
