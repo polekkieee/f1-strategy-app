@@ -562,3 +562,140 @@ test("damage + no-stop plan gets a consistent explanation", () => {
   );
   assert.match(plan.explanation, /damage noted/);
 });
+
+// Sam's rig screenshot, 2026-12-23: formation lap, LAP 1/15, already on
+// inters, 77% rain in 5 min. Strategy said BOX THIS LAP to Wet before
+// the race had started. Pre-start only a plan may stand.
+const formationRainState = {
+  ...baseState,
+  racePhase: "formation",
+  currentLap: 1,
+  totalLaps: 15,
+  playerPosition: 6,
+  gridPosition: 6,
+  visualTyreCompound: "Inter",
+  actualTyreCompound: "Inter",
+  tireAgeLaps: 0,
+  tireWearLF: 0,
+  tireWearRF: 0,
+  tireWearLR: 0,
+  tireWearRR: 0,
+  lapTimeHistory: [90],
+  lastLapTime: 90,
+  bestLapTime: 90,
+  availableTires: [
+    { visualCompound: "Wet", actualCompound: "Wet", wear: 0, usableLife: 20 },
+    {
+      visualCompound: "Inter",
+      actualCompound: "Inter",
+      wear: 0,
+      usableLife: 20,
+    },
+  ],
+  weather: "Overcast",
+  weatherForecast: [
+    { TimeOffsetMinutes: 5, Weather: "Light Rain", RainPercentage: 77 },
+  ],
+  safetyCarStatus: "Formation Lap",
+};
+
+test("regression: formation lap rain -> plan, never BOX THIS LAP", () => {
+  const { plan, violations } = validateRacePlan(
+    {
+      lapToBox: 1,
+      newTires: "Wet",
+      explanation: "rain imminent",
+      confidence: "high",
+    },
+    formationRainState
+  );
+  assert.ok(violations.includes("box-call-before-lights-out"));
+  assert.ok(plan.lapToBox >= 2, `planned lap ${plan.lapToBox}`);
+  assert.match(plan.explanation, /plan only before lights out/);
+  assert.match(plan.explanation, /rain imminent/);
+});
+
+test("counterexample: same rain call while racing is allowed", () => {
+  const { plan, violations } = validateRacePlan(
+    {
+      lapToBox: 1,
+      newTires: "Wet",
+      explanation: "rain imminent",
+      confidence: "high",
+    },
+    { ...formationRainState, racePhase: "racing", currentLap: 1 }
+  );
+  assert.deepEqual(violations, []);
+  assert.equal(plan.lapToBox, 1);
+});
+
+test("pre-start future plan stays a plan untouched", () => {
+  const { plan, violations } = validateRacePlan(
+    {
+      lapToBox: 8,
+      newTires: "Wet",
+      explanation: "rain later",
+      confidence: "medium",
+    },
+    formationRainState
+  );
+  assert.deepEqual(violations, []);
+  assert.equal(plan.lapToBox, 8);
+});
+
+// Sam's rig scenario 2026-12-23: front-wing damage, strategy correctly
+// said box, but the reasoning was "for the undercut" — computed with
+// the plain 22s pit loss a wing change cannot deliver.
+test("repair stop: undercut claim replaced by damage reason, stop kept", () => {
+  const state = {
+    ...baseState,
+    carDamage: ["Front Left Wing: 60", "Front Right Wing: 45"],
+  };
+  const { plan, violations, context } = validateRacePlan(
+    {
+      lapToBox: 10,
+      newTires: "Hard",
+      explanation: "box for the undercut",
+      confidence: "high",
+    },
+    state
+  );
+  assert.equal(context.repairStop.needed, true);
+  assert.equal(context.effectivePitLossSeconds, 30);
+  assert.equal(plan.lapToBox, 10);
+  assert.equal(plan.explanation, "damage repair stop");
+  assert.deepEqual(violations, ["undercut-claim-on-repair-stop"]);
+});
+
+test("counterexample: no damage, undercut claim stays allowed", () => {
+  const { plan, violations, context } = validateRacePlan(
+    {
+      lapToBox: 10,
+      newTires: "Hard",
+      explanation: "undercut ahead",
+      confidence: "high",
+    },
+    baseState
+  );
+  assert.equal(context.repairStop.needed, false);
+  assert.equal(context.effectivePitLossSeconds, 22);
+  assert.equal(plan.explanation, "undercut ahead");
+  assert.deepEqual(violations, []);
+});
+
+test("light wing damage below repair threshold: plain pit loss stands", () => {
+  const state = { ...baseState, carDamage: ["Front Left Wing: 5"] };
+  const { plan, violations, context } = validateRacePlan(
+    {
+      lapToBox: 10,
+      newTires: "Hard",
+      explanation: "undercut ahead",
+      confidence: "medium",
+    },
+    state
+  );
+  assert.equal(context.repairStop.needed, false);
+  assert.equal(context.effectivePitLossSeconds, 22);
+  assert.equal(plan.explanation, "undercut ahead");
+  assert.deepEqual(violations, []);
+});

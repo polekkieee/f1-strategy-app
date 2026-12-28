@@ -252,3 +252,53 @@ describe("rejoin projection ingestion + prompt", () => {
     assert.match(request.messages[0].content, /Weigh rejoin traffic/);
   });
 });
+
+describe("repair stop rejoin (rig 2026-12-23)", () => {
+  // Same undercut geometry as the window test above (1.5s behind a car
+  // that still has to stop), but with front-wing damage the stop also
+  // replaces the wing: longer pit loss, deeper rejoin, no undercut.
+  const field = () => [
+    car(1, 0),
+    car(2, 8, { numPitStops: 0 }),
+    car(3, 9.5, { isPlayer: true, numPitStops: 0 }),
+    car(4, 30),
+    car(5, 36),
+  ];
+
+  it("wing damage: rejoin uses repair pit loss, undercut closed", () => {
+    const state = raceState(field(), {
+      carDamage: ["Front Left Wing: 60", "Front Right Wing: 45"],
+    });
+    const projection = computeRejoinProjection(state);
+    assert.equal(projection.repairStop.needed, true);
+    assert.equal(projection.assumedPitLossSeconds, 30);
+    assert.equal(projection.basePitLossSeconds, 22);
+    assert.equal(projection.undercutOpportunity, false);
+    // Slot = 9.5 + 30 = 39.5s: behind the 36s car too (plain 22s
+    // would rejoin P4 ahead of it), so P5.
+    assert.equal(projection.scenarios[0].rejoinPosition, 5);
+    const summary = formatRejoinSummary(projection);
+    assert.match(summary, /Repair stop: front-wing change adds ~8s/);
+    assert.match(summary, /no undercut on this stop/);
+    assert.doesNotMatch(summary, /Undercut window/);
+    assert.match(summary, /assumes ~30s pit loss/);
+  });
+
+  it("counterexample: same field without damage keeps the undercut", () => {
+    const projection = computeRejoinProjection(raceState(field()));
+    assert.equal(projection.repairStop.needed, false);
+    assert.equal(projection.assumedPitLossSeconds, 22);
+    assert.equal(projection.undercutOpportunity, true);
+    assert.equal(projection.scenarios[0].rejoinPosition, 4);
+  });
+
+  it("light damage below threshold: standard pit loss, undercut open", () => {
+    const state = raceState(field(), {
+      carDamage: ["Front Left Wing: 5"],
+    });
+    const projection = computeRejoinProjection(state);
+    assert.equal(projection.repairStop.needed, false);
+    assert.equal(projection.assumedPitLossSeconds, 22);
+    assert.equal(projection.undercutOpportunity, true);
+  });
+});

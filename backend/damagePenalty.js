@@ -73,7 +73,10 @@ export function deriveDamageAdvice(
   if (!entries.length) return null;
   const context = deriveRaceContext(state, guardrailConfig);
   const lapsRemaining = context.lapsRemaining;
-  const pitLoss = context.assumedPitLossSeconds;
+  // A stop that repairs the wing costs the repair time on top of the
+  // plain pit loss; break-even maths with 22s would promise a cheaper
+  // stop (and an undercut) than the wing change allows.
+  const pitLoss = context.effectivePitLossSeconds;
 
   // Measured pace drop (recent laps vs best) includes tyres and
   // traffic too, so only trust it as an upper bound when it is
@@ -121,18 +124,24 @@ export function deriveDamageAdvice(
           ? "stay-out-until-window"
           : "box-now";
     } else {
-      // Even when a separate stop is not worth it, repairing during
-      // an already-owed window stop is free: name that plan.
+      // Even when a separate repair stop is not worth it, folding the
+      // repair into an already-owed mandatory stop only costs the
+      // repair seconds, not a full pit loss: name that plan whenever
+      // carrying the damage to the flag costs more than that.
       const windowLap = context.pitWindowIdealLap;
       const lapsToWindow =
         windowLap !== null && context.currentLap !== null
           ? windowLap - context.currentLap
           : null;
+      const foldCost = context.repairStop.needed
+        ? context.repairStop.extraSeconds
+        : 0;
       recommendation =
         context.mandatoryStopPending &&
-        lapsToWindow !== null &&
-        lapsToWindow > 0 &&
-        lapsToWindow <= 5
+        ((lapsToWindow !== null && lapsToWindow > 0 && lapsToWindow <= 5) ||
+          (context.repairStop.needed &&
+            costToFinish > foldCost &&
+            lapsRemaining > 3))
           ? "stay-out-until-window"
           : "stay-out";
     }
@@ -144,6 +153,8 @@ export function deriveDamageAdvice(
     lossSource,
     costToFinishSeconds: costToFinish,
     assumedPitLossSeconds: pitLoss,
+    basePitLossSeconds: context.assumedPitLossSeconds,
+    repairStop: context.repairStop,
     breakEvenLaps,
     lapsRemaining,
     irreparableOnly,
@@ -211,9 +222,17 @@ export function formatDamagePenaltyContext(state) {
       lines.push(
         `Damage cost: ${parts}; estimated loss ~${fmt(damage.lossSecondsPerLap, 2)}s/lap (${damage.lossSource})${
           damage.costToFinishSeconds !== null
-            ? `, ~${fmt(damage.costToFinishSeconds, 0)}s to the finish vs ~${damage.assumedPitLossSeconds}s assumed pit loss`
+            ? `, ~${fmt(damage.costToFinishSeconds, 0)}s to the finish vs ~${damage.assumedPitLossSeconds}s assumed pit loss${
+                damage.repairStop.needed
+                  ? ` (incl. ~${damage.repairStop.extraSeconds}s front-wing repair, assumption)`
+                  : ""
+              }`
             : ""
-        }; deterministic call: ${damage.recommendation ?? "unknown"}.`
+        }; deterministic call: ${damage.recommendation ?? "unknown"}.${
+          damage.repairStop.needed
+            ? " A repair stop is for the damage, never an undercut: the wing change makes it too long."
+            : ""
+        }`
       );
     } else {
       lines.push(`Damage: ${parts}; lap-time cost unknown.`);

@@ -51,7 +51,15 @@ export interface RejoinScenario {
 }
 
 export interface RejoinProjection {
+  // Effective pit loss: includes front-wing repair time when a repair
+  // stop is needed (repairStop), so the slot is honest.
   assumedPitLossSeconds: number;
+  basePitLossSeconds?: number;
+  repairStop?: {
+    needed: boolean;
+    components: { component: string; percent: number }[];
+    extraSeconds: number;
+  };
   gameRejoinPosition: number | null;
   undercutOpportunity: boolean;
   gapAheadSeconds: number | null;
@@ -203,6 +211,125 @@ export interface RaceState {
   penaltiesResyncPending: boolean;
   qualiRun: QualiRun | null;
   circuitConstants: Record<string, unknown>;
+  sessionAnalysis: SessionAnalysis | null;
+}
+
+/** Backend deterministic stint/session analysis (sessionAnalysis.js). */
+export interface AnalysisCorner {
+  key: string;
+  label: string;
+  currentWearPercent: number | null;
+  wearRatePerLap: number | null;
+  deviationFromMeanPercent: number | null;
+  wearThresholdPercent?: number;
+  lapsToWearThreshold?: number | null;
+  thresholdLap: number | null;
+  lapsToFullWear: number | null;
+  avgSurfaceTempC: number | null;
+  tempWindowC?: { family: string; min: number; max: number; assumed: boolean };
+  tempInWindowPercent: number | null;
+}
+export interface AnalysisStint {
+  stintId: number;
+  compound: string | null;
+  startLap: number;
+  endLap: number;
+  laps: number;
+  corners: AnalysisCorner[];
+  meanWearRatePerLap: number | null;
+  axleWear: {
+    frontRatePerLap: number | null;
+    rearRatePerLap: number | null;
+    rearToFrontRatio: number | null;
+    frontAvgTempC: number | null;
+    rearAvgTempC: number | null;
+  };
+  tempWindowC?: { family: string; min: number; max: number; assumed: boolean };
+  pace: {
+    bestLapSeconds: number | null;
+    avgLapSeconds: number | null;
+    degradationSecondsPerLap: number | null;
+    consistencyStdDevSeconds: number | null;
+    lapsUsed?: number;
+    lapsExcluded?: number;
+    excludedLaps?: { lap: number; kind: string }[];
+    sectorLossSeconds?: (number | null)[];
+    theoreticalBestSeconds?: number | null;
+  };
+  fuel: {
+    kgPerLap: number | null;
+    fuelKgNow: number | null;
+    projectedLapsRemaining: number | null;
+    totalUsedKg?: number | null;
+  };
+  ers: {
+    avgDeployedPerLapJ: number | null;
+    avgHarvestedPerLapJ?: number | null;
+    netPerLapJ?: number | null;
+    storagePercentNow: number | null;
+  };
+  conclusions?: { kind: string; text: string }[];
+  verdict?: string | null;
+  lapsData: {
+    lap: number;
+    stintId?: number;
+    kind?: string;
+    excludedFromPace?: boolean;
+    lapTimeSeconds: number | null;
+    wear: Record<string, number | null>;
+    surfaceTempC: Record<string, number | null>;
+    fuelKg: number | null;
+    ersStoragePercent: number | null;
+  }[];
+}
+export interface SessionAnalysis {
+  available: boolean;
+  sampleCount: number;
+  stints: AnalysisStint[];
+  currentStint: AnalysisStint | null;
+  session?: (AnalysisStint & {
+    stintCount: number;
+    stintSummaries: {
+      index: number; compound: string | null; startLap: number; endLap: number;
+      laps: number; bestLapSeconds: number | null; avgLapSeconds: number | null;
+      degradationSecondsPerLap: number | null;
+      endWearPercent: Record<string, number | null>;
+    }[];
+  }) | null;
+  conclusions: {
+    kind: string;
+    text: string;
+    corner?: string;
+    value?: number;
+  }[];
+  verdict?: string | null;
+  sectorLossSeconds: (number | null)[];
+  bestSectorTimes: (number | null)[];
+  theoreticalBestSeconds?: number | null;
+  grid: {
+    position: number | null;
+    name: string | null;
+    compound: string | null;
+    tyreAgeLaps: number | null;
+    bestLapSeconds: number | null;
+    gapToLeaderSeconds?: number | null;
+    isPlayer?: boolean;
+  }[];
+  setup: {
+    available: boolean;
+    known: {
+      frontBrakeBiasPercent: number | null;
+      tractionControlCode: number | null;
+      antiLockBrakesOn: boolean | null;
+    };
+    balanceProxy: {
+      rearToFrontWearRatio: number | null;
+      frontAvgTempC: number | null;
+      rearAvgTempC: number | null;
+      text: string;
+    } | null;
+    note: string;
+  };
 }
 
 /** Backend quali run-timing result (backend/qualiRunCalculator.js). */
@@ -397,6 +524,7 @@ export const initialRaceState: RaceState = {
   penaltiesResyncPending: false,
   qualiRun: null,
   circuitConstants: {},
+  sessionAnalysis: null,
 };
 
 interface RaceStore extends RaceState {

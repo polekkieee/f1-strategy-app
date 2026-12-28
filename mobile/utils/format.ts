@@ -1,10 +1,16 @@
-// ASSUMPTION: lap times arrive in SECONDS. Change to 'ms' if your backend sends milliseconds.
-export function formatLapTime(t: number): string {
-  if (!t || t <= 0) return "--:--.---";
-  const total = t;
-  const m = Math.floor(total / 60);
-  const s = (total % 60).toFixed(3).padStart(6, "0");
-  return `${m}:${s}`;
+/**
+ * The one lap-time formatter for all of PitAI (Sam's rule): full lap
+ * times are always m:ss.mmm (e.g. 1:19.998), never decimal seconds.
+ * Input is seconds. Rounding carries into the next minute, so
+ * 79.9996 renders 1:20.000, not 1:19.1000.
+ */
+export function formatLapTime(t: number | null | undefined): string {
+  if (!t || t <= 0 || !Number.isFinite(t)) return "--:--.---";
+  const totalMs = Math.round(t * 1000);
+  const m = Math.floor(totalMs / 60000);
+  const s = Math.floor((totalMs % 60000) / 1000);
+  const ms = totalMs % 1000;
+  return `${m}:${String(s).padStart(2, "0")}.${String(ms).padStart(3, "0")}`;
 }
 
 // ASSUMPTION: gaps in seconds, 0 = no car there

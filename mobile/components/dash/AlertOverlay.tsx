@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import type { AlertTone, DashAlert } from "../../utils/dashData";
 import {
@@ -52,32 +52,106 @@ export function bannerLaneHeight(tier: {
 }
 
 export interface BannerSelection {
-  /** highest-priority alert to show, if any */
+  /** highest-priority fresh alert to show, if any */
   alert: DashAlert | null;
-  /** radio answer to show (only when no alert is active) */
+  /** radio answer to show — always wins the lane when present */
   radio: string | null;
-  /** banners waiting behind the visible one (alerts are pre-sorted) */
-  extraCount: number;
 }
 
 /**
- * One banner at a time in the lane: alerts first, in the priority order
- * buildAlerts() already gives them (penalties, then SC/VSC, then
- * pitting; quali rain, then clock), radio answers only when no alert
- * is active. The rest is summarised as "+N" instead of stacking.
+ * How long an alert banner stays in the lane. A warning is news when
+ * it appears; after this it expires from the lane instead of sitting
+ * there as permanent wallpaper for a whole session (the quali rain
+ * warning that blocked RUN?/TRAFFIC? answers for an entire session).
+ * The vertical side lines stay while the condition is active, so the
+ * situation remains visible as a compact indicator, and the banner
+ * only returns when the alert's signature materially changes.
+ */
+export const ALERT_BANNER_TTL_MS = 20_000;
+
+export interface AlertBannerRecord {
+  signature: string;
+  /** when this signature first appeared in the lane */
+  shownAtMs: number;
+}
+
+export type AlertBannerRecords = ReadonlyMap<string, AlertBannerRecord>;
+
+/**
+ * Reconcile banner records with the currently active alerts: a new
+ * alert or a materially changed signature starts a fresh TTL window;
+ * an unchanged alert keeps its original shownAt (so it expires);
+ * alerts that are gone are forgotten, so if the situation returns
+ * later it is news again.
+ */
+export function reconcileAlertBanners(
+  records: AlertBannerRecords,
+  alerts: DashAlert[],
+  nowMs: number
+): Map<string, AlertBannerRecord> {
+  const next = new Map<string, AlertBannerRecord>();
+  for (const alert of alerts) {
+    const existing = records.get(alert.key);
+    next.set(
+      alert.key,
+      existing && existing.signature === alert.signature
+        ? existing
+        : { signature: alert.signature, shownAtMs: nowMs }
+    );
+  }
+  return next;
+}
+
+/** Alerts whose banner is still fresh (within its TTL window). */
+export function freshAlerts(
+  alerts: DashAlert[],
+  records: AlertBannerRecords,
+  nowMs: number,
+  ttlMs: number = ALERT_BANNER_TTL_MS
+): DashAlert[] {
+  return alerts.filter((alert) => {
+    const record = records.get(alert.key);
+    return (
+      record !== undefined &&
+      record.signature === alert.signature &&
+      nowMs - record.shownAtMs < ttlMs
+    );
+  });
+}
+
+/** Milliseconds until the next fresh banner expires, or null. */
+export function msUntilBannerExpiry(
+  alerts: DashAlert[],
+  records: AlertBannerRecords,
+  nowMs: number,
+  ttlMs: number = ALERT_BANNER_TTL_MS
+): number | null {
+  let earliest: number | null = null;
+  for (const alert of freshAlerts(alerts, records, nowMs, ttlMs)) {
+    const record = records.get(alert.key);
+    if (!record) continue;
+    const remaining = record.shownAtMs + ttlMs - nowMs;
+    if (earliest === null || remaining < earliest) earliest = remaining;
+  }
+  return earliest;
+}
+
+/**
+ * One banner at a time in the lane, no hidden queue:
+ * 1. A radio/prompt answer always wins — the driver just asked for
+ *    it, so it is the most relevant thing right now. It is never
+ *    stacked behind a warning as an invisible "+1".
+ * 2. Otherwise the highest-priority fresh alert shows (buildAlerts
+ *    pre-sorts: penalties, SC/VSC, pitting; quali rain, then clock).
+ *    Expired alerts are filtered out before this by freshAlerts().
+ * Anything not shown is simply not shown — no +N badge.
  */
 export function selectBanner(
   alerts: DashAlert[],
   radioBanner: string | null
 ): BannerSelection {
-  if (alerts.length > 0) {
-    return {
-      alert: alerts[0],
-      radio: null,
-      extraCount: alerts.length - 1 + (radioBanner ? 1 : 0),
-    };
-  }
-  return { alert: null, radio: radioBanner, extraCount: 0 };
+  if (radioBanner) return { alert: null, radio: radioBanner };
+  return { alert: alerts[0] ?? null, radio: null };
 }
 
 export interface BannerLaneViewProps {
@@ -99,7 +173,7 @@ export function BannerLaneView({
   compact = false,
   portrait = false,
 }: BannerLaneViewProps) {
-  const { alert, radio, extraCount } = selectBanner(alerts, radioBanner);
+  const { alert, radio } = selectBanner(alerts, radioBanner);
   const height = bannerLaneHeight({ compact, portrait });
 
   return (
@@ -127,9 +201,6 @@ export function BannerLaneView({
           <Text style={s.text} numberOfLines={1}>
             {alert.text}
           </Text>
-          {extraCount > 0 ? (
-            <Text style={s.extraCount}>{`+${extraCount}`}</Text>
-          ) : null}
         </View>
       ) : radio ? (
         <View
@@ -148,6 +219,39 @@ export function BannerLaneView({
       ) : null}
     </View>
   );
+}
+
+/**
+ * Track banner freshness: records when each alert signature first
+ * appeared so banners expire after ALERT_BANNER_TTL_MS and only
+ * return on a material change. Returns only the fresh alerts for
+ * the lane; side lines keep using the full active list. Note the
+ * TTL keeps running while a radio answer preempts the lane (answers
+ * show ~4s of the 20s window); the warning returns afterwards if
+ * still fresh.
+ */
+export function useFreshAlerts(alerts: DashAlert[]): DashAlert[] {
+  const recordsRef = useRef<AlertBannerRecords>(new Map());
+  const [, setExpiryTick] = useState(0);
+  const nowMs = Date.now();
+  recordsRef.current = reconcileAlertBanners(recordsRef.current, alerts, nowMs);
+  const visible = freshAlerts(alerts, recordsRef.current, nowMs);
+
+  useEffect(() => {
+    const remaining = msUntilBannerExpiry(
+      alerts,
+      recordsRef.current,
+      Date.now()
+    );
+    if (remaining === null) return;
+    const timer = setTimeout(
+      () => setExpiryTick((tick) => tick + 1),
+      remaining + 50
+    );
+    return () => clearTimeout(timer);
+  });
+
+  return visible;
 }
 
 export const BannerLane = memo(BannerLaneView);
@@ -262,11 +366,5 @@ const s = StyleSheet.create({
   radioText: {
     fontWeight: "800",
     textAlign: "center",
-  },
-  extraCount: {
-    color: palette.muted,
-    fontSize: 13,
-    fontWeight: "900",
-    ...tabularNums,
   },
 });

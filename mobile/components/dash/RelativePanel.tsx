@@ -152,7 +152,10 @@ const s = StyleSheet.create({
     paddingVertical: spacing.xs,
   },
   youPos: {
-    flexShrink: 1,
+    // flex:1, not flexShrink alone: without a basis the own-position
+    // text collapsed to zero width next to the tyre chip (rig
+    // 2026-12-23 formation lap: P5/P7 visible, own P6 blank).
+    flex: 1,
     minWidth: 0,
     color: palette.text,
     ...typeScale.position,

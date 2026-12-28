@@ -16,8 +16,14 @@ import { initialRaceState, useRaceStore } from "../../store/useRaceStore";
 import { useSettingsStore } from "../../store/useSettingsStore";
 import { useStrategyStore } from "../../store/useStrategyStore";
 import { usePostRaceStore } from "../../store/usePostRaceStore";
+import { useAnalysisStore } from "../../store/useAnalysisStore";
 import { useNow } from "../../hooks/useNow";
-import { buildDashData, dashTier, type DashData } from "../../utils/dashData";
+import {
+  buildDashData,
+  dashTier,
+  type DashAlert,
+  type DashData,
+} from "../../utils/dashData";
 import type { PromptKey } from "../../utils/dashData";
 import { palette, spacing } from "../../ui/theme";
 import { StatusStrip } from "./StatusStrip";
@@ -26,7 +32,7 @@ import { VerdictPanel } from "./VerdictPanel";
 import { TyrePanel } from "./TyrePanel";
 import { FuelErsPanel } from "./FuelErsPanel";
 import { PromptStrip } from "./PromptStrip";
-import { AlertSideLines, BannerLane } from "./AlertOverlay";
+import { AlertSideLines, BannerLane, useFreshAlerts } from "./AlertOverlay";
 import { QualiPanel, SectorPanel } from "./SessionPanels";
 
 export interface DashViewProps {
@@ -35,12 +41,20 @@ export interface DashViewProps {
   portrait: boolean;
   /** transient radio answer banner (null = hidden) */
   radioBanner?: string | null;
+  /**
+   * Alerts fresh enough for the banner lane (see useFreshAlerts).
+   * Defaults to all active alerts; side lines always use the full
+   * active list so an expired warning stays visible as side lines.
+   */
+  bannerAlerts?: DashAlert[];
   /** real device safe-area insets; root padding derives from these */
   insets?: EdgeInsets;
   onPrompt: (key: PromptKey) => void;
   onGenerate: () => void;
   onOpenSettings: () => void;
   onOpenSummary: () => void;
+  showAnalysis?: boolean;
+  onOpenAnalysis?: () => void;
 }
 
 /**
@@ -57,11 +71,14 @@ export function DashView({
   compact,
   portrait,
   radioBanner = null,
+  bannerAlerts,
   insets = ZERO_INSETS,
   onPrompt,
   onGenerate,
   onOpenSettings,
   onOpenSummary,
+  showAnalysis = false,
+  onOpenAnalysis,
 }: DashViewProps) {
   const stale = data.connection.stale;
   const pad = dashPadding(insets, { compact, portrait });
@@ -75,12 +92,14 @@ export function DashView({
       compact={compact}
       onOpenSettings={onOpenSettings}
       onOpenSummary={onOpenSummary}
+      showAnalysis={showAnalysis}
+      onOpenAnalysis={onOpenAnalysis}
     />
   );
 
   const bannerLane = (
     <BannerLane
-      alerts={data.alerts}
+      alerts={bannerAlerts ?? data.alerts}
       radioBanner={radioBanner}
       compact={compact}
       portrait={portrait}
@@ -291,6 +310,7 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
       packetCount: s.packetCount,
       gamePaused: s.gamePaused,
       qualiRun: s.qualiRun,
+      sessionAnalysis: s.sessionAnalysis,
       isConnected: s.isConnected,
       lastUpdateMs: s.lastUpdateMs,
     }))
@@ -312,11 +332,21 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
   const showActualCompound = useSettingsStore((s) => s.showActualTyreCompound);
   const openSettings = useSettingsStore((s) => s.openSettings);
   const openSummary = usePostRaceStore((s) => s.openSummary);
+  const openAnalysis = useAnalysisStore((s) => s.openAnalysis);
 
   const data = useMemo(
     () => buildDashData(race, strategy, showActualCompound, now),
     [race, strategy, showActualCompound, now]
   );
+
+  // Analysis lives in practice, in the garage, or after the session;
+  // never as a distraction mid-race.
+  const bannerAlerts = useFreshAlerts(data.alerts);
+
+  const showAnalysis =
+    race.sessionProfile.family === "practice" ||
+    race.driverStatus === 0 ||
+    race.sessionStatus === "completed";
 
   return (
     <DashView
@@ -324,11 +354,14 @@ export function Dash({ radioBanner, onPrompt }: DashProps) {
       compact={compact}
       portrait={portrait}
       radioBanner={radioBanner}
+      bannerAlerts={bannerAlerts}
       insets={insets}
       onPrompt={onPrompt}
       onGenerate={() => void generate()}
       onOpenSettings={openSettings}
       onOpenSummary={openSummary}
+      showAnalysis={showAnalysis}
+      onOpenAnalysis={openAnalysis}
     />
   );
 }

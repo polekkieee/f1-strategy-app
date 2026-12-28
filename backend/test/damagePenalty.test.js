@@ -53,8 +53,11 @@ describe("damage quantification", () => {
     );
   });
 
-  it("heavy wing damage early: cost to finish beats pit loss, box now", () => {
+  it("heavy wing damage early: repair folds into the owed mandatory stop", () => {
     // 80% front wing, no measured pace drop yet -> assumption table.
+    // Carrying it costs ~24s to the flag; a separate repair stop costs
+    // ~30s incl. wing change, but folding the repair into the still
+    // owed mandatory stop only costs the ~8s repair time.
     const advice = deriveDamageAdvice(
       state({
         carDamage: ["Front Left Wing: 80", "Front Right Wing: 80"],
@@ -64,8 +67,9 @@ describe("damage quantification", () => {
     );
     assert.equal(advice.lossSource, "assumption");
     assert.ok(advice.lossSecondsPerLap > 0.9);
-    assert.ok(advice.costToFinishSeconds > advice.assumedPitLossSeconds);
-    assert.equal(advice.recommendation, "box-now");
+    assert.ok(advice.costToFinishSeconds < advice.assumedPitLossSeconds);
+    assert.ok(advice.costToFinishSeconds > advice.repairStop.extraSeconds);
+    assert.equal(advice.recommendation, "stay-out-until-window");
   });
 
   it("light damage late: stay out, stopping cannot be earned back", () => {
@@ -156,7 +160,9 @@ describe("damage override in sanitize", () => {
   it("a no-stop plan is overridden when damage maths says box now", async () => {
     const s = state({
       currentLap: 5,
-      totalLaps: 30,
+      // Long enough that carrying 90% wing damage (~1.08s/lap) costs
+      // more than the ~30s repair stop incl. wing change.
+      totalLaps: 40,
       numPitStopsTaken: 1, // mandatory stop already served
       pitStopWindowIdealLap: 0,
       carDamage: ["Front Left Wing: 90", "Front Right Wing: 90"],
@@ -189,5 +195,31 @@ describe("damage override in sanitize", () => {
     });
     assert.equal(plan.lapToBox, 5);
     assert.match(plan.explanation, /damage .*s\/lap, box now/);
+  });
+});
+
+describe("repair stop pit loss (rig 2026-12-23)", () => {
+  it("wing damage: break-even uses repair pit loss, context says no undercut", () => {
+    const s = state({
+      carDamage: ["Front Left Wing: 60", "Front Right Wing: 45"],
+    });
+    const advice = deriveDamageAdvice(s);
+    assert.equal(advice.repairStop.needed, true);
+    assert.equal(advice.assumedPitLossSeconds, 30);
+    assert.equal(advice.basePitLossSeconds, 22);
+    const context = formatDamagePenaltyContext(s);
+    assert.match(
+      context,
+      /~30s assumed pit loss \(incl\. ~8s front-wing repair/
+    );
+    assert.match(context, /never an undercut/);
+  });
+
+  it("light damage below threshold: standard pit loss, no repair note", () => {
+    const s = state({ carDamage: ["Front Left Wing: 5"] });
+    const advice = deriveDamageAdvice(s);
+    assert.equal(advice.repairStop.needed, false);
+    assert.equal(advice.assumedPitLossSeconds, 22);
+    assert.doesNotMatch(formatDamagePenaltyContext(s), /never an undercut/);
   });
 });

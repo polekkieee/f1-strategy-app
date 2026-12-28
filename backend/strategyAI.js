@@ -132,10 +132,12 @@ Rules:
 - A short race (sprint) has NO mandatory stop: advise a stop only for damage or a real rain crossover, never for tyre life alone.
 - Rain percentages are probabilities, not certainties. Only treat rain as coming when the context says a crossover is likely, and never stop for rain that arrives after the estimated finish.
 - A slick compound (Soft/Medium/Hard) is never the answer to rain; rain means Inter/Wet or staying out.
+- Before lights out (race phase grid/formation/lights) there is no lap to box on: give a plan for after the start (lapToBox at least 2), never an immediate stop.
 - Do not stop immediately on fresh tyres without another reason; a planned future stop is fine.
 - Weigh the assumed pit loss against the laps remaining: a stop that cannot be earned back is wrong.
 - Weigh damage and penalty numbers when given: if damage costs more to the finish than the assumed pit loss, stopping to repair is right even on fresh tyres; if a penalty can be served at a coming stop, do not rush a stop just for the penalty. Name the number in the explanation when it drives the call (e.g. "damage 0.4s/lap").
 - Weigh rejoin traffic: boxing into a train can cost more than waiting 1-3 laps for clean air, and boxing into clean air or an undercut window is a reason to stop early. Name it in the explanation when it drives the call (e.g. "clean air now", "avoid train, wait").
+- A stop that repairs front-wing damage takes longer than a tyre-only stop (the context gives the effective pit loss). Never call a repair stop an undercut; the reason is the damage.
 - explanation: at most 8 words (e.g. "undercut ahead", "rain in 5 min").
 - confidence: low when data is sparse (few laps completed), high when the data clearly supports the call.`;
 
@@ -319,7 +321,11 @@ Lap ${s.currentLap} of ${s.totalLaps || "?"}${lapsRemaining !== null ? ` (${laps
       ? `, estimated ${fmt(context.estimatedMinutesRemaining, 1)} minutes to the finish`
       : ""
   }
-Assumed pit loss: ~${context.assumedPitLossSeconds}s (assumption, not measured)
+Assumed pit loss: ~${context.effectivePitLossSeconds}s (assumption, not measured)${
+    context.repairStop.needed
+      ? `, including ~${context.repairStop.extraSeconds}s front-wing repair`
+      : ""
+  }
 Race phase: ${s.racePhase ?? "unknown"}${
     s.gridPosition > 0 ? `, grid slot P${s.gridPosition}` : ""
   }
@@ -370,7 +376,9 @@ function sanitize(plan, s) {
   // costs clearly more than stopping, a "no stop" plan is wrong even
   // if it breaks no hard guardrail. Numbers, not vibes.
   const damage = deriveDamageAdvice(s);
+  const preStart = ["grid", "formation", "lights"].includes(s.racePhase);
   if (
+    !preStart &&
     damage?.recommendation === "box-now" &&
     damage.lossSecondsPerLap !== null &&
     (validated.lapToBox === 0 || validated.lapToBox > (s.currentLap || 1) + 1)

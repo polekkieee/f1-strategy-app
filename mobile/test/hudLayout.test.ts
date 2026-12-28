@@ -297,7 +297,9 @@ describe("Dash layout (single primary HUD, ADR-0004)", () => {
   });
 
   it("layout regressions: AHEAD one line, prompts share width, temps fit", async () => {
-    const nodes = collectNodes(await dashNode({ playerPosition: 0 }));
+    const nodes = collectNodes(
+      await dashNode({ playerPosition: 0, gridPosition: 0 })
+    );
     const ahead = nodes.find((n) => n.children === "AHEAD");
     assert.ok(ahead, "no position yet shows AHEAD label");
     assert.equal(ahead.props.numberOfLines, 1, "AHEAD must not wrap");

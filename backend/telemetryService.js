@@ -6,6 +6,7 @@ import { sessionProfileForTypeId } from "./sessionProfile.js";
 import { computeRejoinProjection } from "./rejoinTraffic.js";
 import { deriveRacePhase } from "./racePhase.js";
 import { computeQualiRun } from "./qualiRunCalculator.js";
+import { updateSessionAnalysis } from "./sessionAnalysis.js";
 
 const { PACKET_IDS } = F1_25_CONSTANTS;
 
@@ -917,6 +918,9 @@ function dispatchPacket(state, packet) {
     !state.sessionProfile?.isOneShot
       ? computeQualiRun(state, state.circuitConstants ?? {})
       : null;
+  // Deterministic stint/session analysis (sessionAnalysis.js): samples
+  // per completed lap, facts for dash sheet and future voice engineer.
+  updateSessionAnalysis(state);
   return state;
 }
 
