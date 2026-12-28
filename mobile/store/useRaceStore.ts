@@ -221,11 +221,12 @@ export interface AnalysisCorner {
   currentWearPercent: number | null;
   wearRatePerLap: number | null;
   deviationFromMeanPercent: number | null;
-  projectedWearPercent: number | null;
-  projectionHorizonLaps: number;
-  projectionAssumed: boolean;
+  wearThresholdPercent: number;
+  lapsToWearThreshold: number | null;
+  thresholdLap: number | null;
   lapsToFullWear: number | null;
   avgSurfaceTempC: number | null;
+  tempWindowC: { family: string; min: number; max: number; assumed: boolean };
   tempInWindowPercent: number | null;
 }
 export interface AnalysisStint {
@@ -236,24 +237,40 @@ export interface AnalysisStint {
   laps: number;
   corners: AnalysisCorner[];
   meanWearRatePerLap: number | null;
+  axleWear: {
+    frontRatePerLap: number | null;
+    rearRatePerLap: number | null;
+    rearToFrontRatio: number | null;
+    frontAvgTempC: number | null;
+    rearAvgTempC: number | null;
+  };
+  tempWindowC: { family: string; min: number; max: number; assumed: boolean };
   pace: {
     bestLapSeconds: number | null;
     avgLapSeconds: number | null;
     degradationSecondsPerLap: number | null;
     consistencyStdDevSeconds: number | null;
+    lapsUsed: number;
+    lapsExcluded: number;
   };
   fuel: {
     kgPerLap: number | null;
     fuelKgNow: number | null;
     projectedLapsRemaining: number | null;
   };
-  ers: { avgDeployedPerLapJ: number | null; storagePercentNow: number | null };
+  ers: {
+    avgDeployedPerLapJ: number | null;
+    avgHarvestedPerLapJ: number | null;
+    netPerLapJ: number | null;
+    storagePercentNow: number | null;
+  };
   lapsData: {
     lap: number;
     lapTimeSeconds: number | null;
     wear: Record<string, number | null>;
     surfaceTempC: Record<string, number | null>;
     fuelKg: number | null;
+    ersStoragePercent: number | null;
   }[];
 }
 export interface SessionAnalysis {
@@ -267,14 +284,17 @@ export interface SessionAnalysis {
     corner?: string;
     value?: number;
   }[];
+  verdict: string | null;
   sectorLossSeconds: (number | null)[];
   bestSectorTimes: (number | null)[];
+  theoreticalBestSeconds: number | null;
   grid: {
     position: number | null;
     name: string | null;
     compound: string | null;
     tyreAgeLaps: number | null;
     bestLapSeconds: number | null;
+    gapToLeaderSeconds: number | null;
     isPlayer?: boolean;
   }[];
   setup: {
@@ -284,6 +304,12 @@ export interface SessionAnalysis {
       tractionControlCode: number | null;
       antiLockBrakesOn: boolean | null;
     };
+    balanceProxy: {
+      rearToFrontWearRatio: number | null;
+      frontAvgTempC: number | null;
+      rearAvgTempC: number | null;
+      text: string;
+    } | null;
     note: string;
   };
 }
