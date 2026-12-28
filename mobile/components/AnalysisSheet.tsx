@@ -420,8 +420,8 @@ export function AnalysisContentView({
         {stint ? (
           <Text style={s.sub}>
             {isSession
-              ? `Session laps ${stint.startLap}–${stint.endLap} · ${analysis?.session?.stintCount ?? stints.length} stints · ${stint.laps} laps`
-              : `Stint laps ${stint.startLap}–${stint.endLap} · ${stint.compound ?? "compound unknown"} · ${stint.laps} laps`}
+              ? `Session laps ${stint.startLap}–${stint.endLap} · ${analysis?.session?.stintCount ?? stints.length} stints · ${stint.laps} ${stint.laps === 1 ? "lap" : "laps"}`
+              : `Stint laps ${stint.startLap}–${stint.endLap} · ${stint.compound ?? "compound unknown"} · ${stint.laps} ${stint.laps === 1 ? "lap" : "laps"}`}
           </Text>
         ) : null}
         {verdict ? (
@@ -511,17 +511,20 @@ export function AnalysisContentView({
             {`Degradation ${pace?.degradationSecondsPerLap != null && pace.degradationSecondsPerLap >= 0 ? "+" : ""}${fmt(pace?.degradationSecondsPerLap, 3, "s/lap")} (+ = slower) · consistency σ ${fmt(pace?.consistencyStdDevSeconds, 3, "s")} · ${pace?.lapsUsed ?? lapsData.length} laps used${(pace?.lapsExcluded ?? 0) > 0 ? `, ${pace?.lapsExcluded} excluded` : ""}`}
           </Text>
           <Text style={s.row}>
-            {`Sector loss vs own best: ${(pace?.sectorLossSeconds ?? analysis?.sectorLossSeconds ?? []).map((v, i) => `S${i + 1} ${v === null ? "—" : v <= 0.0005 ? "best" : `+${v.toFixed(3)}s`}`).join(" · ")}`}
+            {`Sector loss vs own best: ${(pace?.sectorLossSeconds ?? []).map((v, i) => `S${i + 1} ${v === null ? "—" : v <= 0.0005 ? "best" : `+${v.toFixed(3)}s`}`).join(" · ")}`}
           </Text>
-          {(pace?.theoreticalBestSeconds ?? analysis?.theoreticalBestSeconds) ? (
+          {pace?.theoreticalBestSeconds ? (
             <Text style={s.row}>
-              {`Theoretical best ${formatLapTime(pace?.theoreticalBestSeconds ?? analysis?.theoreticalBestSeconds)} (sum of best sectors)`}
+              {`Theoretical best ${formatLapTime(pace.theoreticalBestSeconds)} (sum of best sectors)`}
             </Text>
           ) : null}
           {(pace?.excludedLaps?.length ?? 0) > 0 ? (
             <Text style={s.sub}>
               {`Excluded from pace: ${pace!.excludedLaps!.map((l) => `lap ${l.lap} (${l.kind})`).join(" · ")}`}
             </Text>
+          ) : null}
+          {lapPresent.length > 0 && lapPresent.length < 4 ? (
+            <Text style={s.sub}>{`Only ${lapPresent.length} representative ${lapPresent.length === 1 ? "lap" : "laps"} — too few for a trend.`}</Text>
           ) : null}
           <LineChart
             width={contentWidth}
