@@ -51,6 +51,8 @@ const analysis: SessionAnalysis = {
       degradationSecondsPerLap: 0.1,
       consistencyStdDevSeconds: 0.05,
       lapsUsed: 3,
+      sectorLossSeconds: [0, null, 0.2],
+      theoreticalBestSeconds: 90,
       lapsExcluded: 0,
     },
     fuel: { kgPerLap: 1.8, fuelKgNow: 40, projectedLapsRemaining: 22 },

@@ -14,7 +14,10 @@ export const ANALYSIS_CONFIG = {
   // data): judging Inters by the slick 85-100C window flags normal
   // wet-running front temps (~60C) as a problem that is not one.
   tempWindowsC: {
-    slick: { min: 85, max: 100, assumed: false },
+    // Calibrated to game surface temps (rig 2026-12-28: Hard stint
+    // avg 65-66C all corners, Inter rears 91-98C): the real-world
+    // 85-100C slick window flagged every normal game lap as cold.
+    slick: { min: 60, max: 105, assumed: true },
     inter: { min: 55, max: 100, assumed: true },
     wet: { min: 45, max: 85, assumed: true },
   },
@@ -176,14 +179,23 @@ export function updateSessionAnalysis(state) {
   if (lapCompleted) {
     const prev = book.samples.at(-1);
     const compound = state.visualTyreCompound || state.actualTyreCompound || "";
+    // A stint splits only on evidence of a tyre change. Pit-lane or
+    // garage presence alone (formation lap, drive-through, start
+    // procedure) split Sam's lap 1 into a fake 1-lap stint.
+    const wearDropped = CORNERS.some(
+      (c) => num(state[c.wear]) !== null && prev?.wear[c.key] !== null &&
+        prev?.wear[c.key] !== undefined && state[c.wear] < prev.wear[c.key] - 2
+    );
+    const ageDropped =
+      num(state.tireAgeLaps) !== null && prev?.tyreAgeLaps !== null &&
+      prev?.tyreAgeLaps !== undefined && state.tireAgeLaps < prev.tyreAgeLaps;
+    const compoundChanged =
+      compound && prev?.compound && compound !== prev.compound;
     const newStint =
       prev &&
-      (book.pitSeenSinceSample ||
-        book.garageSeenSinceSample ||
-        (compound && prev.compound && compound !== prev.compound) ||
-        (num(state.tireAgeLaps) !== null &&
-          prev.tyreAgeLaps !== null &&
-          state.tireAgeLaps < prev.tyreAgeLaps));
+      ((book.pitSeenSinceSample || book.garageSeenSinceSample) &&
+        (wearDropped || ageDropped || compoundChanged) ||
+        (compoundChanged && ageDropped));
     if (newStint) book.stintId += 1;
     book.samples.push({
       lap: state.currentLap - 1 > 0 ? state.currentLap - 1 : state.currentLap,
@@ -243,20 +255,28 @@ export function lapKind(sample, indexInStint, stintId) {
   return "flying";
 }
 
+// Sector samples can mix laps (sampled at lap completion, S1/S2 may
+// already be the next lap): only trust sectors summing to the lap.
+function validSectors(sample) {
+  const secs = sample.sectorTimes ?? [];
+  if (secs.length < 3 || secs.some((t) => !(t > 0))) return null;
+  return Math.abs(secs[0] + secs[1] + secs[2] - sample.lapTimeSeconds) <= 0.5
+    ? secs : null;
+}
 function sectorLossFor(paceUsed) {
   const last = paceUsed.at(-1);
   return [0, 1, 2].map((i) => {
     const best = Math.min(
-      ...paceUsed.map((s) => s.sectorTimes?.[i]).filter((v) => v > 0),
+      ...paceUsed.map((s) => validSectors(s)?.[i]).filter((v) => v > 0),
       Infinity
     );
-    const cur = last?.sectorTimes?.[i];
+    const cur = last ? validSectors(last)?.[i] : null;
     return cur > 0 && Number.isFinite(best) ? round(cur - best, 3) : null;
   });
 }
 function theoreticalBestFor(paceUsed) {
   const bests = [0, 1, 2].map((i) =>
-    Math.min(...paceUsed.map((s) => s.sectorTimes?.[i]).filter((v) => v > 0), Infinity)
+    Math.min(...paceUsed.map((s) => validSectors(s)?.[i]).filter((v) => v > 0), Infinity)
   );
   return bests.every(Number.isFinite) ? round(bests[0] + bests[1] + bests[2], 3) : null;
 }
@@ -403,17 +423,26 @@ function analyseStint(samples, totalLaps) {
       const deployed = mean(
         samples.map((s) => s.ersDeployedThisLapJ).filter((v) => v !== null)
       );
-      const harvested = mean(
+      const rawHarvested = mean(
         samples.map((s) => s.ersHarvestedThisLapJ).filter((v) => v !== null)
       );
+      // Raw MGUK+MGUH harvest double-counts in game data (4.33MJ/lap
+      // claimed while storage fell 71->46%). Storage delta is ground
+      // truth for net; harvest is implied = deploy + net, floored 0.
+      const storageDeltaPerLap =
+        first.ersStorageJ !== null && last.ersStorageJ !== null && lapSpan > 0
+          ? (last.ersStorageJ - first.ersStorageJ) / lapSpan : null;
+      const net = storageDeltaPerLap ??
+        (deployed !== null && rawHarvested !== null
+          ? Math.min(rawHarvested, 2_500_000) - deployed : null);
+      const harvested = deployed !== null && net !== null
+        ? Math.max(0, deployed + net)
+        : rawHarvested !== null ? Math.min(rawHarvested, 2_500_000) : null;
       return {
         avgDeployedPerLapJ: round(deployed, 0),
         avgHarvestedPerLapJ: round(harvested, 0),
-        // + = net charging per lap, - = net draining.
-        netPerLapJ:
-          deployed !== null && harvested !== null
-            ? round(harvested - deployed, 0)
-            : null,
+        netPerLapJ: round(net, 0),
+        netSource: storageDeltaPerLap !== null ? "storage-delta" : "capped-raw-harvest",
         storagePercentNow:
           last.ersStorageJ !== null
             ? round((last.ersStorageJ / 4_000_000) * 100, 0)
@@ -435,7 +464,7 @@ function analyseStint(samples, totalLaps) {
   };
 }
 
-function conclusionsFor(current) {
+function conclusionsFor(current, isCurrent = true) {
 const conclusions = [];
 let verdict = null;
 if (!current || current.laps < 2) {
@@ -526,8 +555,9 @@ if (!current || current.laps < 2) {
     verdict = `${fasterAxle.name} tyres are the limit: that axle wears ${fasterAxle.factor}× the ${fasterAxle.other} and reaches ${ANALYSIS_CONFIG.wearThresholdPercent}% wear in about ${limiting.lapsToWearThreshold} laps at this rate. Plan the stint around that axle, not the average corner.`;
   } else if (deg !== null && deg > 0.05) {
     verdict = `Pace drop is the story: +${deg}s per lap on representative laps. Shorter stints or a harder compound will beat nursing this set.`;
-  } else if (current.fuel.projectedLapsRemaining !== null) {
-    verdict = `No single tyre limit stands out. Fuel covers about ${current.fuel.projectedLapsRemaining} more laps at ${current.fuel.kgPerLap} kg/lap; keep the stint plan and watch the next run.`;
+  } else if (isCurrent && current.fuel.projectedLapsRemaining !== null) {
+    const n = current.fuel.projectedLapsRemaining;
+    verdict = `No single tyre limit stands out. Fuel covers about ${n} more ${n === 1 ? "lap" : "laps"} at ${current.fuel.kgPerLap} kg/lap; keep the stint plan and watch the next run.`;
   }
 }
 
@@ -545,7 +575,7 @@ export function computeSessionAnalysis(state, samples = []) {
   const current = stints.at(-1) ?? null;
 
   const { conclusions, verdict } = conclusionsFor(current);
-  for (const stint of stints) Object.assign(stint, conclusionsFor(stint));
+  stints.forEach((stint, i) => Object.assign(stint, conclusionsFor(stint, i === stints.length - 1)));
 
   const sectorLoss = [0, 1, 2].map((i) => {
     const last = state.lastSectorTimes?.[i];
@@ -554,10 +584,16 @@ export function computeSessionAnalysis(state, samples = []) {
   });
 
   const bestSectors = (state.bestSectorTimes ?? []).map((t) => (t > 0 ? t : null));
-  const theoreticalBestSeconds =
+  const rawTheoretical =
     bestSectors.length >= 3 && bestSectors.every((t) => t !== null)
       ? round(bestSectors[0] + bestSectors[1] + bestSectors[2], 3)
       : null;
+  const sessionBest = samples.length
+    ? Math.min(...samples.map((s) => s.lapTimeSeconds).filter((t) => t > 0), Infinity)
+    : null;
+  const theoreticalBestSeconds =
+    rawTheoretical !== null && sessionBest !== null &&
+    rawTheoretical >= sessionBest - 1 ? rawTheoretical : null;
 
   // Best laps come from SessionHistory only (valid laps). Never fall
   // back to state.bestLapTime for the player: LapData counts invalid
@@ -647,8 +683,8 @@ export function computeSessionAnalysis(state, samples = []) {
       pace: {
         bestLapSeconds: used.length ? round(Math.min(...used.map((s) => s.lapTimeSeconds)), 3) : null,
         avgLapSeconds: round(mean(used.map((s) => s.lapTimeSeconds)), 3),
-        degradationSecondsPerLap: null,
-        consistencyStdDevSeconds: null,
+        degradationSecondsPerLap: round(slope(used.map((s) => ({ x: s.lap, y: s.lapTimeSeconds }))), 3),
+        consistencyStdDevSeconds: used.length > 1 ? round(Math.sqrt(mean(used.map((s) => (s.lapTimeSeconds - mean(used.map((u) => u.lapTimeSeconds))) ** 2))), 3) : null,
         lapsUsed: used.length,
         lapsExcluded: samples.length - used.length,
         excludedLaps: samples.filter((s) => !usedSet.has(s.lap)).map((s) => ({ lap: s.lap, kind: perStintKinds.get(s.lap) ?? "outlier" })),
@@ -674,9 +710,7 @@ export function computeSessionAnalysis(state, samples = []) {
         ersStoragePercent: s.ersStorageJ !== null ? round((s.ersStorageJ / 4_000_000) * 100, 1) : null,
       })),
       stintSummaries: summaries,
-      conclusions: summaries.length > 1
-        ? [{ kind: "stint-comparison", text: cmp }]
-        : conclusions,
+      conclusions: summaries.length > 1 ? [] : conclusions,
       verdict: cmp,
     };
   })();
@@ -715,7 +749,17 @@ export function computeSessionAnalysis(state, samples = []) {
                 : current.axleWear.rearToFrontRatio !== null &&
                     current.axleWear.rearToFrontRatio <= 1 / ANALYSIS_CONFIG.axleWearCalloutRatio
                   ? `Balance proxy: fronts wear faster than rears (fronts avg ${current.axleWear.frontAvgTempC}°C, rears ${current.axleWear.rearAvgTempC}°C) — the front axle is the limit. Change one thing, drive a stint, and compare A/B.`
-                  : "Balance proxy: front and rear wear are in the same range. Change one thing, drive a stint, and the engineer compares wear, temps and sectors A/B.",
+                  : (() => {
+                      const mates = { LF: "RF", RF: "LF", LR: "RR", RR: "LR" };
+                      const out = current.corners.map((c) => {
+                        const mate = current.corners.find((m) => m.key === mates[c.key]);
+                        return mate?.wearRatePerLap > 0 && c.wearRatePerLap !== null
+                          ? { c, mate, pct: Math.round(((c.wearRatePerLap - mate.wearRatePerLap) / mate.wearRatePerLap) * 100) } : null;
+                      }).filter((x) => x && x.pct >= ANALYSIS_CONFIG.cornerOutlierPercent).sort((a,b)=>b.pct-a.pct)[0];
+                      return out
+                        ? `Balance proxy: axles are balanced, but ${out.c.label} wears ${out.pct}% faster than ${out.mate.label} — same fact as the overview. Change one thing, drive a stint, and compare A/B.`
+                        : "Balance proxy: front and rear wear are in the same range. Change one thing, drive a stint, and the engineer compares wear, temps and sectors A/B.";
+                    })(),
           }
         : null,
       note: "Known settings only; advice comes from comparing your own stints A/B.",

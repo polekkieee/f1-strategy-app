@@ -70,7 +70,7 @@ test("temp window follows compound family, Inter window labelled assumed", () =>
   const slick = computeSessionAnalysis(state, [sample(1), sample(2), sample(3)]);
   assert.deepEqual(
     [slick.currentStint.tempWindowC.min, slick.currentStint.tempWindowC.max],
-    [85, 100]
+    [60, 105]
   );
 });
 
@@ -132,7 +132,7 @@ test("threshold countdown is zero once past the wear threshold", () => {
 test("conclusions are capped at three with temps summarised once", () => {
   const state = createInitialState();
   state.totalLaps = 0;
-  const cold = { LF: 60, RF: 60, LR: 60, RR: 60 };
+  const cold = { LF: 50, RF: 50, LR: 50, RR: 50 };
   const samples = [1, 2, 3, 4, 5].map((lap) =>
     sample(lap, { surfaceTempC: cold })
   );
@@ -258,7 +258,7 @@ test("Sam's Inter stint 2026-12-28: axle story, no slick-window warning, pace ou
   assert.ok(a.currentStint.pace.lapsExcluded >= 2);
   assert.ok(Math.abs(a.currentStint.pace.degradationSecondsPerLap) < 0.372);
   // ERS balance in facts, theoretical best from best sectors.
-  assert.equal(a.currentStint.ers.netPerLapJ, 176879);
+  assert.equal(a.currentStint.ers.netPerLapJ, 0); // storage flat = net zero, raw harvest not trusted
   assert.equal(a.theoreticalBestSeconds, 88.541);
   assert.equal(a.sectorLossSeconds[0], 0);
   // Rear threshold countdown: (70-46)/4.8 = 5 laps.
@@ -355,4 +355,36 @@ test("grid GAP in race is real race gap, only P1 is leader (Sam 2026-12-28)", ()
   const q = computeSessionAnalysis(state, [sample(1), sample(2)]);
   assert.equal(q.grid[0].gapToLeaderSeconds, 0);
   assert.equal(q.grid[3].gapToLeaderSeconds, 0); // clamped, never negative/"leader" for P4 in UI by position check
+});
+
+test("Sam 2026-12-28: start lap does not split stint, ERS net matches storage, sectors validated", () => {
+  const state = createInitialState();
+  // Collector: pit/garage flags during start procedure, same Hard set.
+  state.visualTyreCompound = "Hard";
+  for (let lap = 2; lap <= 6; lap++) {
+    state.pitStatusCode = lap === 3 ? 1 : 0;
+    state.driverStatus = lap === 3 ? 0 : 4;
+    driveLap(state, lap, lap * 2);
+    state.visualTyreCompound = "Hard";
+  }
+  assert.equal(state.sessionAnalysis.stints.length, 1);
+  assert.equal(state.sessionAnalysis.currentStint.laps, 5);
+
+  // ERS: deploy 2.41, raw harvest 4.33, storage 71% -> 46% over laps 1-5.
+  const samples = [1,2,3,4,5].map((lap) => sample(lap, {
+    compound: "Hard",
+    lapTimeSeconds: lap === 1 ? 93.787 : 94.389,
+    sectorTimes: [30, 31, 31.629], // sums to 92.629, not the lap: invalid
+    surfaceTempC: { LF: 66, RF: 65, LR: 66, RR: 65 },
+    wear: { LF: lap*3.8, RF: lap*5, LR: lap*4.8, RR: lap*6 },
+    ersDeployedThisLapJ: 2_410_000,
+    ersHarvestedThisLapJ: 4_330_000,
+    ersStorageJ: (71 - (lap-1) * 6.25) / 100 * 4_000_000,
+  }));
+  const a = computeSessionAnalysis(createInitialState(), samples);
+  assert.ok(a.currentStint.ers.netPerLapJ < 0, "net draining, matches storage");
+  assert.ok(a.currentStint.ers.avgHarvestedPerLapJ < 2_410_000);
+  assert.equal(a.currentStint.pace.theoreticalBestSeconds, null);
+  assert.ok(!a.conclusions.some((c) => c.kind === "tyre-temp-window"), "65C hard is normal in game");
+  assert.ok(a.session.pace.degradationSecondsPerLap !== null || a.session.pace.lapsUsed < 3);
 });
